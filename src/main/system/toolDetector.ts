@@ -358,12 +358,11 @@ export async function openWithTool(toolId: string, targetPath: string): Promise<
   if (tool.category === 'ide') {
     const lower = tool.executable.toLowerCase();
     const isScriptShim = lower.endsWith('.cmd') || lower.endsWith('.bat') || lower.endsWith('.ps1');
-    spawnDetached(
-      isScriptShim ? `"${tool.executable}"` : tool.executable,
-      [isScriptShim ? `"${resolved}"` : resolved],
-      resolved,
-      isScriptShim
-    );
+    if (isScriptShim) {
+      spawnDetached('cmd.exe', ['/d', '/c', 'call', tool.executable, resolved], resolved, false);
+    } else {
+      spawnDetached(tool.executable, [resolved], resolved, false);
+    }
     return;
   }
 

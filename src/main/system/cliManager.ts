@@ -45,7 +45,6 @@ function normalizePathEntry(entry: string): string {
 }
 
 async function getUserPathEntries(): Promise<string[]> {
-  if (process.platform !== 'win32') return [];
   const raw = await runPowerShell("[Environment]::GetEnvironmentVariable('Path', 'User')");
   if (!raw) return [];
   return raw
@@ -55,7 +54,6 @@ async function getUserPathEntries(): Promise<string[]> {
 }
 
 async function setUserPathEntries(entries: string[]): Promise<void> {
-  if (process.platform !== 'win32') return;
   const joined = entries.join(';').replace(/'/g, "''");
   await runPowerShell(`[Environment]::SetEnvironmentVariable('Path', '${joined}', 'User')`);
 }
@@ -133,10 +131,8 @@ export async function installCliToPath(): Promise<CliStatusDTO> {
   if (process.platform === 'win32') {
     const entries = await getUserPathEntries();
     const targetNorm = normalizePathEntry(binDir);
-    const exists = entries.some((entry) => normalizePathEntry(entry) === targetNorm);
-    if (!exists) {
-      await setUserPathEntries([...entries, binDir]);
-    }
+    const filtered = entries.filter((entry) => normalizePathEntry(entry) !== targetNorm);
+    await setUserPathEntries([binDir, ...filtered]);
   }
   return getCliStatus();
 }

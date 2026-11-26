@@ -1,8 +1,9 @@
-import { execFile, spawn } from 'child_process';
+import { spawn } from 'child_process';
 import fs from 'fs';
 import { createRequire } from 'module';
 import path from 'path';
 import { pathToFileURL } from 'url';
+import { checkCommandVersion } from './commandChecker';
 import {
   formatCliHelp,
   isTerminalOnlyArgs,
@@ -35,18 +36,6 @@ import { syncDatabase } from '../main/scanner/dbSync';
 import { scanWorkspace } from '../main/scanner/workspaceScanner';
 
 const nodeRequire = createRequire(__filename);
-
-function checkCommandVersion(cmd: string, args: string[]): Promise<string | null> {
-  return new Promise((resolve) => {
-    execFile(cmd, args, { shell: process.platform === 'win32', windowsHide: true }, (err, stdout) => {
-      if (err) {
-        resolve(null);
-        return;
-      }
-      resolve(stdout.trim().split(/\r?\n/)[0] || 'ok');
-    });
-  });
-}
 
 function selectProjectFromScan(
   projects: ScannedProject[],
@@ -815,6 +804,13 @@ async function runTerminalMode(args: ParsedCliArgs): Promise<number> {
     return handleExportPipeline(args);
   }
 
+  if (!args.targetPath && !args.subcommand) {
+    if (args.list) return handleDbProjects(args);
+    if (args.showScripts) return handleDbScripts(args);
+    if (args.showPipelines) return handleDbPipelines(args);
+    if (args.historyLimit !== null) return handleDbHistory(args);
+  }
+
   if (
     (args.subcommand === 'run' || args.runPipeline || args.runScript) &&
     !args.targetPath
@@ -822,6 +818,13 @@ async function runTerminalMode(args: ParsedCliArgs): Promise<number> {
     const dbRunCode = await handleDbFirstRun(args);
     if (dbRunCode !== null) {
       return dbRunCode;
+    }
+    if (!fs.existsSync(path.join(process.cwd(), 'package.json'))) {
+      const targetName = args.runPipeline ?? args.runScript ?? args.runTarget ?? '';
+      const msg = `Pipeline ou script "${targetName}" não encontrado no SQLite. Use --sync para atualizar.`;
+      if (args.json) console.log(JSON.stringify({ ok: false, error: msg }));
+      else console.error(msg);
+      return 1;
     }
   }
 
