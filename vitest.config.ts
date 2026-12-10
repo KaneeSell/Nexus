@@ -5,6 +5,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'node',
+    maxWorkers: 4,
     testTimeout: 15000,
     include: ['tests/**/*.test.{ts,tsx}'],
     coverage: {
@@ -16,10 +17,13 @@ export default defineConfig({
         'src/cli/tui/NexusTuiApp.tsx',
         'src/shared/cliArgs.ts',
         'src/shared/creatorListUtils.ts',
+        'src/shared/designSystem.ts',
         'src/shared/projectCatalog.ts',
         'src/shared/semverBump.ts',
         'src/shared/toolRegistry.ts',
         'src/shared/version.ts',
+        'src/renderer/src/theme.ts',
+        'src/renderer/src/utils/cockpitViewModel.ts',
         'src/main/creator/environmentManager.ts',
         'src/main/creator/preflightCheck.ts',
         'src/main/creator/projectScaffolder.ts',
