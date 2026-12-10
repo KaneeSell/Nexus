@@ -4,6 +4,11 @@ Todas as mudanças notáveis do **Nexus** são documentadas neste arquivo seguin
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-10
+
+### Corrigido
+- **Workflow `Build & Release Nexus` (`.github/workflows/build.yml`):** publicação da GitHub Release endurecida com `gh release create/upload` idempotente e retentativas automáticas para evitar falha por erro transitório HTTP 500 na finalização dos ativos.
+
 ## [0.9.0] - 2026-12-10
 
 ### Adicionado
