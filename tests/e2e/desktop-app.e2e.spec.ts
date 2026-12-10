@@ -125,16 +125,32 @@ test.describe('Nexus Desktop E2E', () => {
     await expect(exportDialog).toBeHidden();
   });
 
-  test('navigates GitHub template tabs without crashing', async () => {
+  test('navigates GitHub template tabs and new list/filter controls without crashing', async () => {
     await page.getByRole('button', { name: 'Novo Projeto' }).first().click();
     const dialog = page.getByRole('dialog');
+
+    // Stack tab list controls: search, all ecosystems toggle, compact view, pinned version autocomplete
+    await dialog.getByPlaceholder('Filtrar frameworks por nome, pacote ou recurso...').fill('hono');
+    await expect(dialog.getByText('Hono', { exact: true })).toBeVisible();
+    await dialog.getByPlaceholder('Filtrar frameworks por nome, pacote ou recurso...').fill('');
+
+    await dialog.getByRole('button', { name: 'Todos os ecossistemas' }).click();
+    await dialog.getByRole('button', { name: 'Lista compacta de frameworks' }).click();
+    await dialog.getByRole('button', { name: 'Grade de frameworks' }).click();
+    await dialog.getByRole('button', { name: 'Todos os ecossistemas' }).click();
 
     await dialog.getByRole('tab', { name: 'Meus Templates' }).click();
     await expect(dialog.getByLabel('Usuário do GitHub')).toHaveValue('KaneeSell');
     await expect(dialog.getByLabel('Mostrar todos os repositórios')).toBeVisible();
+    await expect(
+      dialog.getByPlaceholder('Filtrar repositórios por nome, descrição ou tópico...')
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Lista compacta de repositórios' }).click();
 
     await dialog.getByRole('tab', { name: 'Templates Públicos' }).click();
     await expect(dialog.getByRole('button', { name: 'Buscar' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Starters Oficiais (npm API)' }).click();
+    await dialog.getByRole('button', { name: 'Repositórios GitHub' }).click();
 
     await dialog.getByRole('button', { name: 'Fechar' }).click();
     await expect(dialog).toBeHidden();

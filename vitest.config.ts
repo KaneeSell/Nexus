@@ -15,6 +15,7 @@ export default defineConfig({
         'src/cli/commandChecker.ts',
         'src/cli/tui/NexusTuiApp.tsx',
         'src/shared/cliArgs.ts',
+        'src/shared/creatorListUtils.ts',
         'src/shared/projectCatalog.ts',
         'src/shared/semverBump.ts',
         'src/shared/version.ts',

@@ -443,5 +443,14 @@ describe('scaffoldPlan', () => {
     expect(eslintPrettierPlan.files.find((f) => f.relativePath === 'LICENSE')?.content).toContain(
       'Nexus User'
     );
+
+    const liveGitignorePlan = buildScaffoldPlan(
+      makeStackInput({ frameworkId: 'hono' }),
+      null,
+      'node_modules/\n# from gitignore.io\n'
+    );
+    expect(liveGitignorePlan.files.find((f) => f.relativePath === '.gitignore')?.content).toContain(
+      '# from gitignore.io'
+    );
   });
 });
