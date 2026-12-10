@@ -72,12 +72,15 @@ nexus/
 │   ├── renderer/
 │   │   ├── index.html
 │   │   └── src/
-│   │       ├── App.tsx         # Layout principal, dropdowns de IDE/IA, listeners IPC e auto-ações de CLI
+│   │       ├── App.tsx         # Shell principal, roteamento Home/Cockpit, dropdowns IDE/IA e listeners IPC
 │   │       ├── main.tsx
-│   │       ├── theme.ts        # Tema MUI Material dark/light
+│   │       ├── theme.ts        # Tema MUI v7 dark/light baseado nos tokens Stitch (Obsidian Command Deck)
 │   │       ├── store/
 │   │       │   └── useNexusStore.ts # Estado global Zustand
+│   │       ├── utils/
+│   │       │   └── cockpitViewModel.ts # Telemetria da Home, classificação/filtro de scripts e duração
 │   │       └── components/
+│   │           ├── HomeScreen.tsx  # Tela Inicial Command Launchpad (atalho por caminho, KPIs Bento, workspaces e arsenal)
 │   │           ├── TopBar.tsx
 │   │           ├── UpdateBanner.tsx # Aviso de atualização com adiar (24h / 7 dias) e atualizar
 │   │           ├── ScanProgressBanner.tsx
@@ -93,11 +96,13 @@ nexus/
 │   └── shared/
 │       ├── cliArgs.ts          # Parser compartilhado de flags e subcomandos
 │       ├── creatorListUtils.ts # Filtros, ordenação, paginação e chaves .gitignore do Criador
+│       ├── designSystem.ts     # Tokens oficiais Stitch, avaliação de modelos e metadados visuais
 │       ├── projectCatalog.ts   # Catálogo progressivo de stacks, linguagens, DBs, ORMs e runtimes
 │       ├── toolRegistry.ts     # Catálogo de 16 ferramentas do sistema, SemVer e comandos de instalação/update
 │       └── types.ts            # DTOs e contrato NexusAPI compartilhados
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
+├── DESIGN.md               # Especificação oficial do Design System aprovado via Google Stitch
 ├── electron.vite.config.ts
 ├── electron-builder.yml
 └── package.json
