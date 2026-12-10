@@ -80,6 +80,46 @@ function emit(
   onProgress?.({ phase, message, stepIndex, totalSteps, stream, chunk });
 }
 
+async function runStepWithNpmRecovery(
+  execCommand: ExecCommandFn,
+  command: string,
+  label: string,
+  cwd: string,
+  phase: CreateProjectPhase,
+  stepIdx: number,
+  totalSteps: number,
+  onProgress?: (ev: CreateProjectProgressEvent) => void
+): Promise<ExecCommandResult> {
+  let capturedOutput = '';
+  const res = await execCommand(command, cwd, (stream, chunk) => {
+    capturedOutput += chunk;
+    emit(onProgress, phase, label, stepIdx, totalSteps, stream, chunk);
+  });
+
+  if (
+    res.exitCode !== 0 &&
+    /^npm\s+install\b/i.test(command) &&
+    !command.includes('--legacy-peer-deps') &&
+    /ERESOLVE/i.test(capturedOutput)
+  ) {
+    const retryCmd = `${command} --legacy-peer-deps`;
+    emit(
+      onProgress,
+      phase,
+      `${label} (compatibilidade)`,
+      stepIdx,
+      totalSteps,
+      'system',
+      `[Nexus] Conflito de peer dependencies (ERESOLVE) detectado; reexecutando com --legacy-peer-deps...\n> ${retryCmd}\n`
+    );
+    return execCommand(retryCmd, cwd, (stream, chunk) => {
+      emit(onProgress, phase, label, stepIdx, totalSteps, stream, chunk);
+    });
+  }
+
+  return res;
+}
+
 export async function executeCreateProject(
   input: CreateProjectInput,
   onProgress?: (ev: CreateProjectProgressEvent) => void,
@@ -145,9 +185,16 @@ export async function executeCreateProject(
           ? 'git-init'
           : 'installing';
         emit(onProgress, phase, cmd.label, stepIdx, totalSteps, 'system', `> ${cmd.command}\n`);
-        const res = await execCommand(cmd.command, plan.targetDir, (stream, chunk) => {
-          emit(onProgress, phase, cmd.label, stepIdx, totalSteps, stream, chunk);
-        });
+        const res = await runStepWithNpmRecovery(
+          execCommand,
+          cmd.command,
+          cmd.label,
+          plan.targetDir,
+          phase,
+          stepIdx,
+          totalSteps,
+          onProgress
+        );
         if (res.exitCode !== 0) {
           const msg = `Falha na etapa "${cmd.label}" (código ${res.exitCode}).`;
           emit(onProgress, 'error', msg, stepIdx, totalSteps, 'stderr', `${msg}\n`);
@@ -209,9 +256,16 @@ export async function executeCreateProject(
           ? 'git-init'
           : 'installing';
         emit(onProgress, phase, cmd.label, stepIdx, totalSteps, 'system', `> ${cmd.command}\n`);
-        const res = await execCommand(cmd.command, plan.targetDir, (stream, chunk) => {
-          emit(onProgress, phase, cmd.label, stepIdx, totalSteps, stream, chunk);
-        });
+        const res = await runStepWithNpmRecovery(
+          execCommand,
+          cmd.command,
+          cmd.label,
+          plan.targetDir,
+          phase,
+          stepIdx,
+          totalSteps,
+          onProgress
+        );
         if (res.exitCode !== 0) {
           const msg = `Falha na etapa "${cmd.label}" (código ${res.exitCode}).`;
           emit(onProgress, 'error', msg, stepIdx, totalSteps, 'stderr', `${msg}\n`);

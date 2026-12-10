@@ -846,6 +846,9 @@ export default defineConfig({
 
     if (stack.includeTests && (isTs || stack.frameworkId !== 'node-cli')) {
       nodeDevDeps.push('vitest');
+      if (isTs && commands.length > 0) {
+        nodeDevDeps.push('@types/node@latest');
+      }
     }
 
     if (input.installDeps && commands.length > 0) {
