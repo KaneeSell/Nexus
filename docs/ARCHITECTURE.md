@@ -45,7 +45,8 @@ nexus/
 │   │   ├── adapters/           # Detectores/inspetores modulares por tipo de projeto
 │   │   │   ├── types.ts
 │   │   │   └── nodeAdapter.ts
-│   │   ├── creator/            # Criador de projetos, preflight e APIs ao vivo (npm/PyPI/Crates/Packagist/Go/NuGet/endoflife/gitignore/GitHub)
+│   │   ├── creator/            # Criador de projetos, preflight, gerenciador de recursos e APIs ao vivo (npm/PyPI/Crates/Packagist/Go/NuGet/endoflife/gitignore/GitHub)
+│   │   │   ├── environmentManager.ts
 │   │   │   ├── preflightCheck.ts
 │   │   │   ├── registryApi.ts
 │   │   │   ├── scaffoldPlan.ts
@@ -93,6 +94,7 @@ nexus/
 │       ├── cliArgs.ts          # Parser compartilhado de flags e subcomandos
 │       ├── creatorListUtils.ts # Filtros, ordenação, paginação e chaves .gitignore do Criador
 │       ├── projectCatalog.ts   # Catálogo progressivo de stacks, linguagens, DBs, ORMs e runtimes
+│       ├── toolRegistry.ts     # Catálogo de 16 ferramentas do sistema, SemVer e comandos de instalação/update
 │       └── types.ts            # DTOs e contrato NexusAPI compartilhados
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
@@ -145,8 +147,8 @@ O ponto de entrada do CLI ([src/cli/index.ts](file:///c:/Projetos/Pessoais/nexus
 - **Pipelines:** `pipeline:list`, `pipeline:save`, `pipeline:delete`, `pipeline:previewExport`, `pipeline:export`
 - **Runner:** `runner:runScript`, `runner:runScriptsBatch`, `runner:runPipeline`, `runner:cancel`, `runner:getHistory`
 - **Sistema, Ferramentas, Config & Updates:** `system:openInVSCode`, `system:openInExplorer`, `system:openInTerminal`, `system:getDetectedTools`, `system:openWithTool`, `system:getCliStatus`, `system:installCli`, `system:uninstallCli`, `system:getAppInfo`, `system:checkForUpdates`, `system:dismissUpdateNotice`, `system:downloadAndInstallUpdate`, `system:openExternalUrl`, `settings:get`, `settings:set`
-- **Criador de Projetos:** `creator:getCatalog`, `creator:fetchLiveMeta`, `creator:fetchPackageVersions`, `creator:fetchAddonVersions`, `creator:fetchRuntimeReleases`, `creator:listUserTemplates`, `creator:searchPublicTemplates`, `creator:searchNpmStarters`, `creator:previewPlan`, `creator:preflight`, `creator:createProject`
-- **Eventos Push (Main → Renderer):** `workspace:scan-progress`, `workspace:open-target`, `workspace:launch-options`, `runner:log`, `runner:status`, `runner:step-status`, `creator:progress`
+- **Criador de Projetos:** `creator:getCatalog`, `creator:fetchLiveMeta`, `creator:fetchPackageVersions`, `creator:fetchAddonVersions`, `creator:fetchRuntimeReleases`, `creator:listUserTemplates`, `creator:searchPublicTemplates`, `creator:searchNpmStarters`, `creator:previewPlan`, `creator:preflight`, `creator:createProject`, `creator:scanEnvironment`, `creator:installTools`, `creator:updateTools`
+- **Eventos Push (Main → Renderer):** `workspace:scan-progress`, `workspace:open-target`, `workspace:launch-options`, `runner:log`, `runner:status`, `runner:step-status`, `creator:progress`, `creator:tool-progress`
 
 ---
 
