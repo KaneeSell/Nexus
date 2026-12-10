@@ -17,10 +17,13 @@ import type {
   SavePipelineInput,
   StartupMode,
   StepKind,
+  SystemToolId,
+  ToolActionProgressEvent,
   WorkspaceHistoryDTO,
   WorkspaceScanOptions
 } from '../../shared/types';
 import { FRAMEWORK_CATALOG } from '../../shared/projectCatalog';
+import { runSystemToolsAction, scanSystemEnvironment } from '../creator/environmentManager';
 import { executeCreateProject } from '../creator/projectScaffolder';
 import { checkCreatorPreflight } from '../creator/preflightCheck';
 import {
@@ -690,5 +693,27 @@ export function registerIpcHandlers(
       },
       { resolvedMeta, liveGitignore }
     );
+  });
+
+  ipcMain.handle('creator:scanEnvironment', async (_event, forceRefresh?: boolean) => {
+    return scanSystemEnvironment({ forceRefresh: Boolean(forceRefresh) });
+  });
+
+  ipcMain.handle('creator:installTools', async (event, toolIds: SystemToolId[]) => {
+    const senderWin = BrowserWindow.fromWebContents(event.sender);
+    return runSystemToolsAction('install', toolIds, (progress: ToolActionProgressEvent) => {
+      if (senderWin && !senderWin.isDestroyed()) {
+        senderWin.webContents.send('creator:tool-progress', progress);
+      }
+    });
+  });
+
+  ipcMain.handle('creator:updateTools', async (event, toolIds: SystemToolId[]) => {
+    const senderWin = BrowserWindow.fromWebContents(event.sender);
+    return runSystemToolsAction('update', toolIds, (progress: ToolActionProgressEvent) => {
+      if (senderWin && !senderWin.isDestroyed()) {
+        senderWin.webContents.send('creator:tool-progress', progress);
+      }
+    });
   });
 }

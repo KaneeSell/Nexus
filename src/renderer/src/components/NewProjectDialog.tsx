@@ -1,6 +1,8 @@
 import AddIcon from '@mui/icons-material/Add';
+import BuildIcon from '@mui/icons-material/Build';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ClearIcon from '@mui/icons-material/Clear';
+import DownloadIcon from '@mui/icons-material/Download';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
@@ -11,7 +13,9 @@ import PublicIcon from '@mui/icons-material/Public';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import SearchIcon from '@mui/icons-material/Search';
 import StarIcon from '@mui/icons-material/Star';
+import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
 import ViewListIcon from '@mui/icons-material/ViewList';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import {
   Alert,
   Autocomplete,
@@ -82,6 +86,11 @@ import {
   STACK_PRESETS,
   STYLING_OPTIONS
 } from '../../../shared/projectCatalog';
+import {
+  formatCreateButtonAction,
+  getToolsForFramework,
+  getToolsForLanguage
+} from '../../../shared/toolRegistry';
 import type {
   AuthOptionId,
   CreateProjectInput,
@@ -89,6 +98,7 @@ import type {
   CreateProjectProgressEvent,
   CreateProjectResult,
   DatabaseOptionId,
+  EnvironmentScanResult,
   FrameworkCatalogItem,
   GitHubTemplateDTO,
   LicenseOptionId,
@@ -105,7 +115,10 @@ import type {
   RuntimeReleaseInfo,
   ScaffoldPlanPreview,
   StackPresetItem,
-  StylingOptionId
+  StylingOptionId,
+  SystemToolId,
+  SystemToolStatusDTO,
+  ToolActionProgressEvent
 } from '../../../shared/types';
 import { useNexusStore } from '../store/useNexusStore';
 
@@ -225,6 +238,15 @@ export function NewProjectDialog() {
   const [progress, setProgress] = useState<CreateProjectProgressEvent | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [result, setResult] = useState<CreateProjectResult | null>(null);
+
+  // Environment / system tools manager state
+  const [envScan, setEnvScan] = useState<EnvironmentScanResult | null>(null);
+  const [loadingEnv, setLoadingEnv] = useState<boolean>(false);
+  const [envOpen, setEnvOpen] = useState<boolean>(false);
+  const [envFilter, setEnvFilter] = useState<'all' | 'stack' | 'missing' | 'outdated'>('all');
+  const [managingTools, setManagingTools] = useState<boolean>(false);
+  const [toolProgress, setToolProgress] = useState<ToolActionProgressEvent | null>(null);
+  const [toolError, setToolError] = useState<string | null>(null);
 
   const availableLanguages = useMemo(() => getAvailableLanguages(platform), [platform]);
   const availableFrameworks = useMemo(
@@ -500,17 +522,46 @@ export function NewProjectDialog() {
     runPublicSearch
   ]);
 
-  // Listen to creation progress events
+  // Listen to creation & tool action progress events
   useEffect(() => {
     if (!open) return;
-    const off = window.nexus.onCreateProjectProgress((ev) => {
+    const offCreate = window.nexus.onCreateProjectProgress((ev) => {
       setProgress(ev);
       if (ev.chunk) {
         setLogs((prev) => [...prev.slice(-250), ev.chunk!]);
       }
     });
-    return off;
+    const offTool = window.nexus.onToolActionProgress((ev) => {
+      setToolProgress(ev);
+      if (ev.chunk) {
+        setLogs((prev) => [...prev.slice(-250), ev.chunk!]);
+      }
+    });
+    return () => {
+      offCreate();
+      offTool();
+    };
   }, [open]);
+
+  const loadEnvironmentScan = useCallback(async (force = false) => {
+    setLoadingEnv(true);
+    try {
+      const scan = await window.nexus.scanSystemEnvironment(force);
+      setEnvScan(scan);
+    } catch {
+      // ignore transient scan errors
+    } finally {
+      setLoadingEnv(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      setToolError(null);
+      setToolProgress(null);
+      void loadEnvironmentScan(false);
+    }
+  }, [open, loadEnvironmentScan]);
 
   const activeMode: CreateProjectMode =
     modeTab === 1 ? 'github-template' : modeTab === 2 ? 'public-template' : 'stack';
@@ -674,18 +725,130 @@ export function NewProjectDialog() {
     void runPublicSearch(query, false);
   };
 
+  const toolStatusMap = useMemo(() => {
+    const map = new Map<SystemToolId, SystemToolStatusDTO>();
+    for (const tool of envScan?.tools ?? []) {
+      map.set(tool.id, tool);
+    }
+    return map;
+  }, [envScan]);
+
+  const missingRequiredTools = useMemo(() => {
+    const missing: Array<{ id: SystemToolId; name: string }> = [];
+    for (const item of preflight) {
+      if (item.required && !item.available) {
+        const id = item.tool as SystemToolId;
+        const meta = toolStatusMap.get(id);
+        missing.push({ id, name: meta?.name ?? item.tool });
+      }
+    }
+    return missing;
+  }, [preflight, toolStatusMap]);
+
+  const outdatedStackTools = useMemo(() => {
+    const outdated: SystemToolStatusDTO[] = [];
+    for (const item of preflight) {
+      if (item.available) {
+        const meta = toolStatusMap.get(item.tool as SystemToolId);
+        if (meta && meta.status === 'outdated') {
+          outdated.push(meta);
+        }
+      }
+    }
+    return outdated;
+  }, [preflight, toolStatusMap]);
+
+  const outdatedAllTools = useMemo(
+    () => (envScan?.tools ?? []).filter((t) => t.status === 'outdated'),
+    [envScan]
+  );
+
+  const filteredEnvTools = useMemo(() => {
+    const all = envScan?.tools ?? [];
+    if (envFilter === 'missing') return all.filter((t) => t.status === 'missing');
+    if (envFilter === 'outdated') return all.filter((t) => t.status === 'outdated');
+    if (envFilter === 'stack') {
+      const stackIds = new Set(preflight.map((p) => p.tool as SystemToolId));
+      return all.filter((t) => stackIds.has(t.id));
+    }
+    return all;
+  }, [envScan, envFilter, preflight]);
+
+  const createBtnMeta = useMemo(
+    () => formatCreateButtonAction(missingRequiredTools),
+    [missingRequiredTools]
+  );
+
   const canCreate =
     !creating &&
+    !managingTools &&
     Boolean(projectName.trim()) &&
     Boolean(parentDir.trim()) &&
     (activeMode === 'stack' ||
       (activeMode === 'github-template' && Boolean(selectedUserTemplate)) ||
       (activeMode === 'public-template' && Boolean(selectedPublicTemplate)));
 
-  const handleCreate = async (): Promise<void> => {
-    setCreating(true);
-    setResult(null);
+  const refreshPreflightNow = useCallback(async () => {
+    try {
+      const statuses = await window.nexus.checkCreatorPreflight(currentInput);
+      setPreflight(statuses);
+    } catch {
+      // ignore
+    }
+  }, [currentInput]);
+
+  const handleInstallTools = async (toolIds: SystemToolId[]): Promise<boolean> => {
+    if (toolIds.length === 0) return true;
+    setManagingTools(true);
+    setToolError(null);
     setLogs([]);
+    try {
+      const res = await window.nexus.installSystemTools(toolIds);
+      setEnvScan(res.environment);
+      await refreshPreflightNow();
+      if (!res.ok) {
+        setToolError(res.error ?? 'Falha ao instalar recursos.');
+        return false;
+      }
+      return true;
+    } catch (err) {
+      setToolError(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      setManagingTools(false);
+    }
+  };
+
+  const handleUpdateTools = async (toolIds: SystemToolId[]): Promise<void> => {
+    if (toolIds.length === 0) return;
+    setManagingTools(true);
+    setToolError(null);
+    setLogs([]);
+    try {
+      const res = await window.nexus.updateSystemTools(toolIds);
+      setEnvScan(res.environment);
+      await refreshPreflightNow();
+      if (!res.ok) {
+        setToolError(res.error ?? 'Falha ao atualizar recursos.');
+      }
+    } catch (err) {
+      setToolError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setManagingTools(false);
+    }
+  };
+
+  const handleCreate = async (): Promise<void> => {
+    setResult(null);
+    setToolError(null);
+
+    if (missingRequiredTools.length > 0) {
+      const installedOk = await handleInstallTools(missingRequiredTools.map((t) => t.id));
+      if (!installedOk) return;
+    }
+
+    setCreating(true);
+    setLogs((prev) => (missingRequiredTools.length > 0 ? prev : []));
     setProgress({
       phase: 'validating',
       message: 'Iniciando criação do projeto...',
@@ -937,6 +1100,190 @@ export function NewProjectDialog() {
 
       <DialogContent dividers>
         <Stack spacing={2}>
+          <Paper variant="outlined" sx={{ p: 1.25 }}>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 1
+              }}
+            >
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <BuildIcon fontSize="small" color="primary" />
+                <Typography variant="subtitle2" fontWeight={700}>
+                  Recursos do Ambiente
+                </Typography>
+                {loadingEnv && !envScan ? (
+                  <Chip size="small" label="Verificando ferramentas..." variant="outlined" />
+                ) : envScan ? (
+                  <>
+                    <Chip
+                      size="small"
+                      color="success"
+                      variant="outlined"
+                      label={`${envScan.counts.ready} prontos`}
+                    />
+                    {envScan.counts.outdated > 0 && (
+                      <Chip
+                        size="small"
+                        color="info"
+                        variant="outlined"
+                        label={`${envScan.counts.outdated} atualizações`}
+                      />
+                    )}
+                    {envScan.counts.missing > 0 && (
+                      <Chip
+                        size="small"
+                        color="warning"
+                        variant="outlined"
+                        label={`${envScan.counts.missing} ausentes`}
+                      />
+                    )}
+                  </>
+                ) : null}
+              </Box>
+
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                {outdatedAllTools.length > 0 && (
+                  <Button
+                    size="small"
+                    variant="contained"
+                    color="info"
+                    startIcon={
+                      managingTools ? <CircularProgress size={14} /> : <SystemUpdateAltIcon />
+                    }
+                    disabled={managingTools || creating}
+                    onClick={() => void handleUpdateTools(outdatedAllTools.map((t) => t.id))}
+                  >
+                    Atualizar todos ({outdatedAllTools.length})
+                  </Button>
+                )}
+                <Tooltip title="Reescanear ferramentas instaladas">
+                  <span>
+                    <IconButton
+                      size="small"
+                      disabled={loadingEnv || managingTools}
+                      onClick={() => void loadEnvironmentScan(true)}
+                    >
+                      <RefreshIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  endIcon={envOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+                  onClick={() => setEnvOpen((v) => !v)}
+                >
+                  Gerenciar recursos
+                </Button>
+              </Stack>
+            </Box>
+
+            <Collapse in={envOpen}>
+              <Divider sx={{ my: 1.25 }} />
+              <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mb: 1.25 }}>
+                {(
+                  [
+                    ['all', `Todos (${envScan?.tools.length ?? 0})`],
+                    ['stack', 'Desta Stack'],
+                    ['missing', `Não instalados (${envScan?.counts.missing ?? 0})`],
+                    ['outdated', `Atualizações (${envScan?.counts.outdated ?? 0})`]
+                  ] as const
+                ).map(([id, label]) => (
+                  <Chip
+                    key={id}
+                    size="small"
+                    label={label}
+                    color={envFilter === id ? 'primary' : 'default'}
+                    variant={envFilter === id ? 'filled' : 'outlined'}
+                    onClick={() => setEnvFilter(id)}
+                  />
+                ))}
+              </Stack>
+
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: '1fr 1fr 1fr' },
+                  gap: 1,
+                  maxHeight: 230,
+                  overflowY: 'auto',
+                  pr: 0.5
+                }}
+              >
+                {filteredEnvTools.map((tool) => (
+                  <Paper
+                    key={tool.id}
+                    variant="outlined"
+                    sx={{
+                      p: 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 1,
+                      borderColor:
+                        tool.status === 'missing'
+                          ? 'warning.main'
+                          : tool.status === 'outdated'
+                            ? 'info.main'
+                            : 'divider'
+                    }}
+                  >
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="body2" fontWeight={700} noWrap>
+                        {tool.name}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" display="block" noWrap>
+                        {tool.installed
+                          ? tool.status === 'outdated'
+                            ? `v${tool.installedVersion ?? '?'} → v${tool.latestVersion ?? '?'}`
+                            : `v${tool.installedVersion ?? 'ok'}`
+                          : `Não instalado (v${tool.latestVersion ?? 'latest'})`}
+                      </Typography>
+                    </Box>
+
+                    {tool.status === 'missing' ? (
+                      <Button
+                        size="small"
+                        variant="contained"
+                        color="warning"
+                        startIcon={<DownloadIcon fontSize="small" />}
+                        disabled={managingTools || creating}
+                        onClick={() => void handleInstallTools([tool.id])}
+                        sx={{ flexShrink: 0 }}
+                      >
+                        Instalar {tool.name}
+                      </Button>
+                    ) : tool.status === 'outdated' ? (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="info"
+                        startIcon={<SystemUpdateAltIcon fontSize="small" />}
+                        disabled={managingTools || creating}
+                        onClick={() => void handleUpdateTools([tool.id])}
+                        sx={{ flexShrink: 0 }}
+                      >
+                        Atualizar
+                      </Button>
+                    ) : (
+                      <Chip
+                        size="small"
+                        color="success"
+                        variant="outlined"
+                        label="Pronto"
+                        sx={{ height: 22 }}
+                      />
+                    )}
+                  </Paper>
+                ))}
+              </Box>
+            </Collapse>
+          </Paper>
+
           {modeTab === 0 && (
             <>
               <Box>
@@ -1009,16 +1356,36 @@ export function NewProjectDialog() {
                     )}
                   </Box>
                   <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
-                    {availableLanguages.map((opt) => (
-                      <Chip
-                        key={opt.id}
-                        size="small"
-                        label={opt.label}
-                        color={language === opt.id ? 'primary' : 'default'}
-                        variant={language === opt.id ? 'filled' : 'outlined'}
-                        onClick={() => setLanguage(opt.id)}
-                      />
-                    ))}
+                    {availableLanguages.map((opt) => {
+                      const langTools = getToolsForLanguage(opt.id);
+                      const missingForLang = langTools.filter(
+                        (tid) => toolStatusMap.get(tid)?.installed === false
+                      );
+                      const hasMissing = envScan !== null && missingForLang.length > 0;
+                      const chip = (
+                        <Chip
+                          key={opt.id}
+                          size="small"
+                          icon={hasMissing ? <WarningAmberIcon fontSize="small" /> : undefined}
+                          label={opt.label}
+                          color={language === opt.id ? 'primary' : hasMissing ? 'warning' : 'default'}
+                          variant={language === opt.id ? 'filled' : 'outlined'}
+                          onClick={() => setLanguage(opt.id)}
+                        />
+                      );
+                      return hasMissing ? (
+                        <Tooltip
+                          key={opt.id}
+                          title={`Requer instalação: ${missingForLang
+                            .map((id) => toolStatusMap.get(id)?.name ?? id)
+                            .join(', ')}`}
+                        >
+                          <span>{chip}</span>
+                        </Tooltip>
+                      ) : (
+                        chip
+                      );
+                    })}
                   </Stack>
                 </Box>
               </Box>
@@ -1138,6 +1505,12 @@ export function NewProjectDialog() {
                       const meta = liveMeta[fw.id];
                       const downloadsLabel = formatDownloads(meta?.monthlyDownloads ?? null);
                       const isSelected = frameworkId === fw.id;
+                      const fwMissingTool =
+                        envScan === null
+                          ? null
+                          : getToolsForFramework(fw.id).find(
+                              (tid) => toolStatusMap.get(tid)?.installed === false
+                            ) ?? null;
                       return (
                         <Paper
                           key={fw.id}
@@ -1195,6 +1568,12 @@ export function NewProjectDialog() {
                       const meta = liveMeta[fw.id];
                       const downloadsLabel = formatDownloads(meta?.monthlyDownloads ?? null);
                       const isSelected = frameworkId === fw.id;
+                      const fwMissingTool =
+                        envScan === null
+                          ? null
+                          : getToolsForFramework(fw.id).find(
+                              (tid) => toolStatusMap.get(tid)?.installed === false
+                            ) ?? null;
                       return (
                         <Card
                           key={fw.id}
@@ -1244,6 +1623,15 @@ export function NewProjectDialog() {
                                   {fw.category}
                                 </Typography>
                                 <Stack direction="row" spacing={0.5} alignItems="center">
+                                  {fwMissingTool && (
+                                    <Chip
+                                      size="small"
+                                      color="warning"
+                                      variant="outlined"
+                                      label={`Falta: ${toolStatusMap.get(fwMissingTool)?.name ?? fwMissingTool}`}
+                                      sx={{ height: 18, fontSize: '0.65rem' }}
+                                    />
+                                  )}
                                   {downloadsLabel && (
                                     <Typography variant="caption" color="primary.main" noWrap>
                                       {downloadsLabel}
@@ -1369,11 +1757,22 @@ export function NewProjectDialog() {
                       value={packageManager}
                       onChange={(e) => setPackageManager(e.target.value as PackageManager)}
                     >
-                      {(selectedFramework?.supportedPackageManagers ?? ['npm']).map((pm) => (
-                        <MenuItem key={pm} value={pm} aria-label={pm}>
-                          {pm}
-                        </MenuItem>
-                      ))}
+                      {(selectedFramework?.supportedPackageManagers ?? ['npm']).map((pm) => {
+                        const pmMeta = toolStatusMap.get(pm as SystemToolId);
+                        const pmDesc = !pmMeta
+                          ? 'Gerenciador de pacotes'
+                          : !pmMeta.installed
+                            ? 'Não instalado (será instalado automaticamente)'
+                            : pmMeta.status === 'outdated'
+                              ? `v${pmMeta.installedVersion ?? '?'} (atualização v${pmMeta.latestVersion} disponível)`
+                              : `Instalado (v${pmMeta.installedVersion ?? 'ok'})`;
+                        return renderRichMenuItem(
+                          pm,
+                          pm,
+                          pmDesc,
+                          pmMeta?.installed ? pmMeta.installedVersion ?? undefined : undefined
+                        );
+                      })}
                     </Select>
                   </FormControl>
 
@@ -1968,6 +2367,59 @@ export function NewProjectDialog() {
                 </Stack>
               )}
             </Box>
+
+            {missingRequiredTools.length > 0 && (
+              <Alert
+                severity="warning"
+                sx={{ mb: 1.5 }}
+                action={
+                  <Button
+                    size="small"
+                    color="inherit"
+                    variant="outlined"
+                    startIcon={<DownloadIcon fontSize="small" />}
+                    disabled={managingTools || creating}
+                    onClick={() =>
+                      void handleInstallTools(missingRequiredTools.map((t) => t.id))
+                    }
+                  >
+                    Apenas instalar recursos
+                  </Button>
+                }
+              >
+                Recursos ausentes para este projeto:{' '}
+                <strong>{missingRequiredTools.map((t) => t.name).join(', ')}</strong>. Você pode
+                instalar apenas os recursos agora ou clicar no botão abaixo para instalar e criar o
+                projeto automaticamente.
+              </Alert>
+            )}
+
+            {missingRequiredTools.length === 0 && outdatedStackTools.length > 0 && (
+              <Alert
+                severity="info"
+                sx={{ mb: 1.5 }}
+                action={
+                  <Button
+                    size="small"
+                    color="inherit"
+                    variant="outlined"
+                    startIcon={<SystemUpdateAltIcon fontSize="small" />}
+                    disabled={managingTools || creating}
+                    onClick={() =>
+                      void handleUpdateTools(outdatedStackTools.map((t) => t.id))
+                    }
+                  >
+                    Atualizar recursos da stack
+                  </Button>
+                }
+              >
+                Atualizações disponíveis para esta stack:{' '}
+                {outdatedStackTools
+                  .map((t) => `${t.name} (v${t.installedVersion} → v${t.latestVersion})`)
+                  .join(', ')}
+                .
+              </Alert>
+            )}
             <Box
               sx={{
                 display: 'grid',
@@ -2073,15 +2525,21 @@ export function NewProjectDialog() {
             </Collapse>
           </Box>
 
-          {(creating || progress || result) && (
+          {(creating || managingTools || progress || toolProgress || toolError || result) && (
             <Box sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                 <Typography variant="subtitle2" fontWeight={700}>
-                  {progress?.message ?? (result?.ok ? 'Concluído' : 'Erro')}
+                  {managingTools
+                    ? toolProgress?.message ?? 'Gerenciando recursos...'
+                    : progress?.message ??
+                      toolProgress?.message ??
+                      (result?.ok ? 'Concluído' : toolError ? 'Erro nos recursos' : 'Erro')}
                 </Typography>
-                {result?.ok && <CheckCircleIcon color="success" fontSize="small" />}
+                {(result?.ok || (!managingTools && toolProgress?.phase === 'done' && !result)) && (
+                  <CheckCircleIcon color="success" fontSize="small" />
+                )}
               </Box>
-              {creating && <LinearProgress sx={{ mb: 1 }} />}
+              {(creating || managingTools) && <LinearProgress sx={{ mb: 1 }} />}
               {logs.length > 0 && (
                 <Box
                   sx={{
@@ -2097,6 +2555,11 @@ export function NewProjectDialog() {
                 >
                   {logs.join('')}
                 </Box>
+              )}
+              {toolError && (
+                <Alert severity="error" sx={{ mt: 1 }}>
+                  {toolError}
+                </Alert>
               )}
               {result && !result.ok && (
                 <Alert severity="error" sx={{ mt: 1 }}>
@@ -2139,16 +2602,29 @@ export function NewProjectDialog() {
       </DialogContent>
 
       <DialogActions>
-        <Button onClick={() => setOpen(false)} disabled={creating}>
+        <Button onClick={() => setOpen(false)} disabled={creating || managingTools}>
           Fechar
         </Button>
         <Button
           variant="contained"
-          startIcon={creating ? <CircularProgress size={16} /> : <AddIcon />}
+          color={createBtnMeta.needsInstall ? 'warning' : 'primary'}
+          startIcon={
+            creating || managingTools ? (
+              <CircularProgress size={16} />
+            ) : createBtnMeta.needsInstall ? (
+              <DownloadIcon />
+            ) : (
+              <AddIcon />
+            )
+          }
           disabled={!canCreate}
           onClick={() => void handleCreate()}
         >
-          {creating ? 'Criando projeto...' : 'Criar Projeto'}
+          {managingTools
+            ? 'Instalando recursos...'
+            : creating
+              ? 'Criando projeto...'
+              : createBtnMeta.label}
         </Button>
       </DialogActions>
     </Dialog>

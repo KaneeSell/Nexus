@@ -6,7 +6,8 @@ import type {
   RunLogEvent,
   RunStatusEvent,
   ScanProgressEvent,
-  StepStatusEvent
+  StepStatusEvent,
+  ToolActionProgressEvent
 } from '../shared/types';
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -79,6 +80,13 @@ const nexusApi: NexusAPI = {
   createProject: (input) => ipcRenderer.invoke('creator:createProject', input),
   onCreateProjectProgress: (cb) =>
     subscribe<CreateProjectProgressEvent>('creator:progress', cb),
+
+  scanSystemEnvironment: (forceRefresh) =>
+    ipcRenderer.invoke('creator:scanEnvironment', forceRefresh),
+  installSystemTools: (toolIds) => ipcRenderer.invoke('creator:installTools', toolIds),
+  updateSystemTools: (toolIds) => ipcRenderer.invoke('creator:updateTools', toolIds),
+  onToolActionProgress: (cb) =>
+    subscribe<ToolActionProgressEvent>('creator:tool-progress', cb),
 
   onScanProgress: (cb) => subscribe<ScanProgressEvent>('workspace:scan-progress', cb),
   onRunLog: (cb) => subscribe<RunLogEvent>('runner:log', cb),

@@ -12,7 +12,7 @@ export function defaultRunVersionCheck(
   const timeoutMs = opts.timeoutMs ?? 3500;
   const spawnFn = opts.spawnFn ?? spawn;
   return new Promise((resolve) => {
-    const args = tool === 'go' ? ['version'] : ['--version'];
+    const args = tool === 'go' ? ['version'] : tool === 'java' ? ['-version'] : ['--version'];
     const child = spawnFn(tool, args, {
       shell: true,
       windowsHide: true,
@@ -47,6 +47,19 @@ export function defaultRunVersionCheck(
   });
 }
 
+const EXTERNAL_NPM_SCAFFOLDERS = new Set([
+  'nextjs',
+  'vite-react',
+  'vite-vue',
+  'astro',
+  'nuxt',
+  'sveltekit',
+  'nestjs',
+  'electron-vite',
+  'expo',
+  'tauri'
+]);
+
 export function getRequiredToolsForInput(
   input: CreateProjectInput
 ): Array<{ tool: string; required: boolean }> {
@@ -59,6 +72,7 @@ export function getRequiredToolsForInput(
   if (input.mode === 'github-template' || input.mode === 'public-template') {
     add('git', true);
     if (input.installDeps) {
+      add('node', true);
       add(input.packageManager ?? 'npm', true);
     }
     return Array.from(map.entries()).map(([tool, required]) => ({ tool, required }));
@@ -67,23 +81,38 @@ export function getRequiredToolsForInput(
   const stack = input.stack;
   if (stack) {
     const lang = stack.language;
+    const usesNpmScaffolder = EXTERNAL_NPM_SCAFFOLDERS.has(stack.frameworkId);
     if (lang === 'typescript' || lang === 'javascript') {
       add('node', true);
-      if (input.installDeps !== false) {
+      if (input.installDeps !== false || usesNpmScaffolder) {
+        add('npm', true);
         add(stack.packageManager, true);
+      }
+      if (stack.frameworkId === 'tauri') {
+        add('cargo', true);
       }
     } else if (lang === 'python') {
       add('python', true);
+      if (input.installDeps !== false) {
+        add('pip', true);
+      }
     } else if (lang === 'php') {
+      add('php', true);
       add('composer', true);
     } else if (lang === 'go') {
       add('go', true);
     } else if (lang === 'rust') {
       add('cargo', true);
+    } else if (lang === 'java') {
+      add('java', true);
     } else if (lang === 'csharp') {
       add('dotnet', true);
-    } else if (lang === 'dart') {
+    } else {
       add('flutter', true);
+    }
+
+    if (stack.includeDocker) {
+      add('docker', false);
     }
   }
 

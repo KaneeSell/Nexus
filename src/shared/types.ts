@@ -446,6 +446,65 @@ export interface CreateProjectResult {
   notes?: string[];
 }
 
+export type SystemToolId =
+  | 'node'
+  | 'npm'
+  | 'pnpm'
+  | 'yarn'
+  | 'bun'
+  | 'git'
+  | 'python'
+  | 'pip'
+  | 'go'
+  | 'cargo'
+  | 'php'
+  | 'composer'
+  | 'java'
+  | 'dotnet'
+  | 'flutter'
+  | 'docker';
+
+export type SystemToolHealthStatus = 'up-to-date' | 'outdated' | 'missing';
+
+export interface SystemToolStatusDTO {
+  id: SystemToolId;
+  name: string;
+  category: 'runtime' | 'package-manager' | 'vcs-devops';
+  installed: boolean;
+  rawVersion: string | null;
+  installedVersion: string | null;
+  latestVersion: string | null;
+  status: SystemToolHealthStatus;
+  installCommand: string;
+  updateCommand: string;
+}
+
+export interface EnvironmentScanResult {
+  tools: SystemToolStatusDTO[];
+  checkedAt: string;
+  counts: {
+    ready: number;
+    outdated: number;
+    missing: number;
+  };
+}
+
+export interface ToolActionProgressEvent {
+  phase: 'installing' | 'updating' | 'refreshing-path' | 'verifying' | 'done' | 'error';
+  toolId?: SystemToolId;
+  message: string;
+  stepIndex: number;
+  totalSteps: number;
+  stream?: 'stdout' | 'stderr' | 'system';
+  chunk?: string;
+}
+
+export interface ToolActionResult {
+  ok: boolean;
+  error?: string;
+  environment: EnvironmentScanResult;
+}
+
 export interface NexusAPI {
   getInitialTarget: () => Promise<string | null>;
   getInitialLaunch: () => Promise<CliLaunchOptions | null>;
@@ -531,6 +590,11 @@ export interface NexusAPI {
   checkCreatorPreflight: (input: CreateProjectInput) => Promise<PreflightToolStatus[]>;
   createProject: (input: CreateProjectInput) => Promise<CreateProjectResult>;
   onCreateProjectProgress: (cb: (event: CreateProjectProgressEvent) => void) => () => void;
+
+  scanSystemEnvironment: (forceRefresh?: boolean) => Promise<EnvironmentScanResult>;
+  installSystemTools: (toolIds: SystemToolId[]) => Promise<ToolActionResult>;
+  updateSystemTools: (toolIds: SystemToolId[]) => Promise<ToolActionResult>;
+  onToolActionProgress: (cb: (event: ToolActionProgressEvent) => void) => () => void;
 
   onScanProgress: (cb: (event: ScanProgressEvent) => void) => () => void;
   onRunLog: (cb: (event: RunLogEvent) => void) => () => void;
