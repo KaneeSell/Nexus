@@ -7,3 +7,4 @@ prisma/*.db-journal
 .env
 .stitch/
 .stitch.json
+.references/
