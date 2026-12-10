@@ -7,16 +7,12 @@ import {
   Box,
   Chip,
   Stack,
-  Typography
+  Typography,
+  useTheme
 } from '@mui/material';
+import { NEXUS_DESIGN_TOKENS, NEXUS_FONTS } from '../../../shared/designSystem';
 import { useNexusStore } from '../store/useNexusStore';
-
-function formatDuration(startIso: string, endIso: string | null): string {
-  if (!endIso) return 'em andamento';
-  const ms = new Date(endIso).getTime() - new Date(startIso).getTime();
-  if (ms < 1000) return `${ms}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
-}
+import { formatRunDuration } from '../utils/cockpitViewModel';
 
 function statusColor(status: string): 'success' | 'error' | 'warning' | 'primary' {
   switch (status) {
@@ -32,6 +28,8 @@ function statusColor(status: string): 'success' | 'error' | 'warning' | 'primary
 }
 
 export function HistoryTab() {
+  const theme = useTheme();
+  const tokens = NEXUS_DESIGN_TOKENS[theme.palette.mode === 'dark' ? 'dark' : 'light'];
   const runHistory = useNexusStore((s) => s.runHistory);
 
   if (runHistory.length === 0) {
@@ -43,53 +41,84 @@ export function HistoryTab() {
   }
 
   return (
-    <Stack spacing={1}>
-      {runHistory.map((run) => (
-        <Accordion key={run.id} variant="outlined" disableGutters>
-          <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-            <Box
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                width: '100%',
-                pr: 1,
-                gap: 1.5
-              }}
-            >
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-                <Chip size="small" color={statusColor(run.status)} label={run.status} />
-                <Typography variant="body2" fontWeight={600}>
-                  {run.title}
+    <Stack spacing={1.25}>
+      {runHistory.map((run) => {
+        const badgeColor = statusColor(run.status);
+        const accentColor =
+          badgeColor === 'success'
+            ? tokens.success
+            : badgeColor === 'error'
+              ? tokens.error
+              : badgeColor === 'warning'
+                ? tokens.warning
+                : tokens.primary;
+
+        return (
+          <Accordion
+            key={run.id}
+            variant="outlined"
+            disableGutters
+            sx={{
+              overflow: 'hidden',
+              borderLeft: `4px solid ${accentColor}`
+            }}
+          >
+            <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  width: '100%',
+                  pr: 1,
+                  gap: 1.5
+                }}
+              >
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+                  <Chip
+                    size="small"
+                    color={badgeColor}
+                    label={run.status}
+                    sx={{ fontFamily: NEXUS_FONTS.mono, fontSize: '0.7rem' }}
+                  />
+                  <Typography variant="body2" fontWeight={600}>
+                    {run.title}
+                  </Typography>
+                </Box>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ fontFamily: NEXUS_FONTS.mono }}
+                >
+                  {new Date(run.startedAt).toLocaleString('pt-BR')} ·{' '}
+                  {formatRunDuration(run.startedAt, run.finishedAt)}
                 </Typography>
               </Box>
-              <Typography variant="caption" color="text.secondary">
-                {new Date(run.startedAt).toLocaleString('pt-BR')} •{' '}
-                {formatDuration(run.startedAt, run.finishedAt)}
-              </Typography>
-            </Box>
-          </AccordionSummary>
-          <AccordionDetails sx={{ pt: 0 }}>
-            <Box
-              component="pre"
-              sx={{
-                m: 0,
-                p: 1.5,
-                borderRadius: 1,
-                bgcolor: 'background.default',
-                fontFamily: 'monospace',
-                fontSize: '0.75rem',
-                maxHeight: 280,
-                overflow: 'auto',
-                whiteSpace: 'pre-wrap',
-                wordBreak: 'break-word'
-              }}
-            >
-              {run.logs || '(Sem logs gravados)'}
-            </Box>
-          </AccordionDetails>
-        </Accordion>
-      ))}
+            </AccordionSummary>
+            <AccordionDetails sx={{ pt: 0 }}>
+              <Box
+                component="pre"
+                sx={{
+                  m: 0,
+                  p: 1.5,
+                  borderRadius: 1.5,
+                  bgcolor: tokens.terminalBg,
+                  color: '#E2E8F0',
+                  border: `1px solid ${tokens.borderSubtle}`,
+                  fontFamily: NEXUS_FONTS.mono,
+                  fontSize: '0.75rem',
+                  maxHeight: 280,
+                  overflow: 'auto',
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word'
+                }}
+              >
+                {run.logs || '(Sem logs gravados)'}
+              </Box>
+            </AccordionDetails>
+          </Accordion>
+        );
+      })}
     </Stack>
   );
 }

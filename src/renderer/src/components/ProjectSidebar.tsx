@@ -1,3 +1,4 @@
+import ClearIcon from '@mui/icons-material/Clear';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import FolderIcon from '@mui/icons-material/Folder';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
@@ -7,6 +8,7 @@ import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import {
+  alpha,
   Box,
   Button,
   Chip,
@@ -20,12 +22,21 @@ import {
   ListItemText,
   TextField,
   Tooltip,
-  Typography
+  Typography,
+  useTheme
 } from '@mui/material';
 import { useMemo, useState } from 'react';
+import {
+  getPackageManagerMeta,
+  NEXUS_DESIGN_TOKENS,
+  NEXUS_FONTS
+} from '../../../shared/designSystem';
 import { useNexusStore } from '../store/useNexusStore';
 
 export function ProjectSidebar() {
+  const theme = useTheme();
+  const tokens = NEXUS_DESIGN_TOKENS[theme.palette.mode === 'dark' ? 'dark' : 'light'];
+
   const [search, setSearch] = useState('');
   const projects = useNexusStore((s) => s.projects);
   const selectedProjectId = useNexusStore((s) => s.selectedProjectId);
@@ -51,7 +62,7 @@ export function ProjectSidebar() {
   return (
     <Box
       sx={{
-        width: 310,
+        width: 300,
         minWidth: 270,
         borderRight: 1,
         borderColor: 'divider',
@@ -61,7 +72,7 @@ export function ProjectSidebar() {
         height: '100%'
       }}
     >
-      <Box sx={{ p: 1.5 }}>
+      <Box sx={{ p: 1.5, pb: 1 }}>
         <TextField
           fullWidth
           size="small"
@@ -74,14 +85,29 @@ export function ProjectSidebar() {
                 <InputAdornment position="start">
                   <SearchIcon fontSize="small" color="action" />
                 </InputAdornment>
-              )
+              ),
+              endAdornment: search ? (
+                <InputAdornment position="end">
+                  <IconButton size="small" onClick={() => setSearch('')} aria-label="Limpar filtro">
+                    <ClearIcon sx={{ fontSize: 15 }} />
+                  </IconButton>
+                </InputAdornment>
+              ) : undefined
             }
           }}
         />
       </Box>
 
-      <Box sx={{ px: 1.5, pb: 0.75, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Typography variant="overline" color="text.secondary" fontWeight={700}>
+      <Box
+        sx={{
+          px: 1.5,
+          pb: 0.75,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center'
+        }}
+      >
+        <Typography variant="overline" color="text.secondary">
           Projetos ({filteredProjects.length})
         </Typography>
       </Box>
@@ -94,12 +120,31 @@ export function ProjectSidebar() {
         ) : (
           filteredProjects.map((project) => {
             const isSelected = project.id === selectedProjectId;
+            const pmMeta = getPackageManagerMeta(project.packageManager);
             return (
               <ListItemButton
                 key={project.id}
                 selected={isSelected}
                 onClick={() => void selectProject(project.id)}
-                sx={{ borderRadius: 1.5, mb: 0.5 }}
+                sx={{
+                  borderRadius: 2,
+                  mb: 0.5,
+                  position: 'relative',
+                  border: `1px solid ${isSelected ? tokens.borderStrong : 'transparent'}`,
+                  bgcolor: isSelected ? alpha(tokens.primary, 0.1) : 'transparent',
+                  '&::before': isSelected
+                    ? {
+                        content: '""',
+                        position: 'absolute',
+                        left: 0,
+                        top: 6,
+                        bottom: 6,
+                        width: 3,
+                        borderRadius: 2,
+                        bgcolor: tokens.primary
+                      }
+                    : undefined
+                }}
               >
                 <ListItemIcon sx={{ minWidth: 32 }}>
                   <TerminalIcon fontSize="small" color={isSelected ? 'primary' : 'action'} />
@@ -112,13 +157,42 @@ export function ProjectSidebar() {
                       </Typography>
                       <Chip
                         size="small"
-                        label={project.packageManager}
-                        variant="outlined"
-                        sx={{ height: 18, fontSize: '0.65rem' }}
+                        label={pmMeta.label}
+                        sx={{
+                          height: 18,
+                          fontSize: '0.64rem',
+                          fontFamily: NEXUS_FONTS.mono,
+                          color: pmMeta.color,
+                          bgcolor: pmMeta.tint,
+                          border: `1px solid ${alpha(pmMeta.color, 0.28)}`
+                        }}
                       />
                     </Box>
                   }
-                  secondary={`${project.scripts.length} script(s)`}
+                  secondary={
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 0.2 }}>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ fontFamily: NEXUS_FONTS.mono, fontSize: '0.68rem' }}
+                      >
+                        {project.scripts.length} script(s)
+                      </Typography>
+                      {!project.hasNodeModules && (
+                        <Box
+                          component="span"
+                          sx={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: '50%',
+                            bgcolor: tokens.warning,
+                            display: 'inline-block'
+                          }}
+                          title="sem node_modules"
+                        />
+                      )}
+                    </Box>
+                  }
                 />
               </ListItemButton>
             );
@@ -128,10 +202,18 @@ export function ProjectSidebar() {
 
       <Divider />
       <Box sx={{ p: 1.25, maxHeight: 230, overflowY: 'auto' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75, px: 0.5 }}>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            mb: 0.75,
+            px: 0.5
+          }}
+        >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
             <HistoryIcon sx={{ fontSize: 15 }} color="action" />
-            <Typography variant="overline" color="text.secondary" fontWeight={700}>
+            <Typography variant="overline" color="text.secondary">
               Workspaces
             </Typography>
           </Box>
@@ -185,10 +267,13 @@ export function ProjectSidebar() {
                 <ListItemButton
                   selected={currentTarget === item.path}
                   onClick={() => void scanTarget(item.path)}
-                  sx={{ borderRadius: 1, py: 0.35, pr: 7 }}
+                  sx={{ borderRadius: 1.5, py: 0.35, pr: 7 }}
                 >
                   <ListItemIcon sx={{ minWidth: 26 }}>
-                    <FolderIcon sx={{ fontSize: 15 }} color={item.isPinned ? 'primary' : 'action'} />
+                    <FolderIcon
+                      sx={{ fontSize: 15 }}
+                      color={item.isPinned ? 'primary' : 'action'}
+                    />
                   </ListItemIcon>
                   <ListItemText
                     primary={
@@ -202,7 +287,7 @@ export function ProjectSidebar() {
                         color="text.secondary"
                         noWrap
                         display="block"
-                        sx={{ fontSize: '0.68rem' }}
+                        sx={{ fontFamily: NEXUS_FONTS.mono, fontSize: '0.66rem' }}
                       >
                         {item.path}
                       </Typography>

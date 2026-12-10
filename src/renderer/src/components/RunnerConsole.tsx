@@ -4,11 +4,26 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import StopIcon from '@mui/icons-material/Stop';
 import TerminalIcon from '@mui/icons-material/Terminal';
-import { Box, Button, Chip, IconButton, Paper, Stack, Tooltip, Typography } from '@mui/material';
+import {
+  alpha,
+  Box,
+  Button,
+  Chip,
+  IconButton,
+  Paper,
+  Stack,
+  Tooltip,
+  Typography,
+  useTheme
+} from '@mui/material';
 import { useEffect, useRef } from 'react';
+import { NEXUS_DESIGN_TOKENS, NEXUS_FONTS } from '../../../shared/designSystem';
 import { useNexusStore } from '../store/useNexusStore';
 
 export function RunnerConsole() {
+  const theme = useTheme();
+  const tokens = NEXUS_DESIGN_TOKENS[theme.palette.mode === 'dark' ? 'dark' : 'light'];
+
   const activeRun = useNexusStore((s) => s.activeRun);
   const activeStepStatuses = useNexusStore((s) => s.activeStepStatuses);
   const logs = useNexusStore((s) => s.logs);
@@ -51,14 +66,31 @@ export function RunnerConsole() {
           display: 'flex',
           alignItems: 'center',
           gap: 1.5,
-          cursor: 'pointer'
+          cursor: 'pointer',
+          '&:hover': { bgcolor: alpha(tokens.elevatedBg, 0.45) }
         }}
         onClick={() => setConsoleExpanded(!consoleExpanded)}
       >
-        <TerminalIcon fontSize="small" color={isRunning ? 'primary' : 'action'} />
-        <Typography variant="subtitle2" fontWeight={700}>
-          Console de Execução
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box
+            sx={{
+              width: 8,
+              height: 8,
+              borderRadius: '50%',
+              bgcolor: isRunning
+                ? tokens.primary
+                : activeRun?.status === 'success'
+                  ? tokens.success
+                  : activeRun?.status === 'failed'
+                    ? tokens.error
+                    : tokens.textSecondary
+            }}
+          />
+          <TerminalIcon fontSize="small" color={isRunning ? 'primary' : 'action'} />
+          <Typography variant="subtitle2" fontWeight={700}>
+            Console de Execução
+          </Typography>
+        </Box>
 
         {activeRun && (
           <Chip
@@ -73,7 +105,18 @@ export function RunnerConsole() {
                     : 'error'
             }
             label={`${activeRun.title} — ${activeRun.status}`}
+            sx={{ fontFamily: NEXUS_FONTS.mono, fontSize: '0.7rem' }}
           />
+        )}
+
+        {logs.length > 0 && (
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ fontFamily: NEXUS_FONTS.mono }}
+          >
+            {logs.length} evento(s)
+          </Typography>
         )}
 
         <Box sx={{ flexGrow: 1 }} />
@@ -147,6 +190,7 @@ export function RunnerConsole() {
                           : 'default'
                   }
                   variant={step.status === 'running' ? 'filled' : 'outlined'}
+                  sx={{ fontFamily: NEXUS_FONTS.mono, fontSize: '0.7rem' }}
                 />
               ))}
             </Stack>
@@ -157,18 +201,19 @@ export function RunnerConsole() {
               height: 220,
               overflowY: 'auto',
               p: 1.5,
-              borderRadius: 1,
-              bgcolor: '#090D14',
-              color: '#E5E7EB',
-              fontFamily: 'Consolas, "Courier New", monospace',
-              fontSize: '0.78rem',
-              lineHeight: 1.45,
+              borderRadius: 2,
+              bgcolor: tokens.terminalBg,
+              border: `1px solid ${tokens.borderSubtle}`,
+              color: '#E2E8F0',
+              fontFamily: NEXUS_FONTS.mono,
+              fontSize: '0.76rem',
+              lineHeight: 1.5,
               whiteSpace: 'pre-wrap',
               wordBreak: 'break-word'
             }}
           >
             {logs.length === 0 ? (
-              <Typography variant="caption" sx={{ color: '#9CA3AF' }}>
+              <Typography variant="caption" sx={{ color: '#94A3B8', fontFamily: NEXUS_FONTS.mono }}>
                 Aguardando execução de scripts ou pipelines...
               </Typography>
             ) : (
@@ -182,7 +227,7 @@ export function RunnerConsole() {
                         ? '#FCA5A5'
                         : entry.stream === 'system'
                           ? '#7DD3FC'
-                          : '#E5E7EB'
+                          : '#E2E8F0'
                   }}
                 >
                   {entry.chunk}

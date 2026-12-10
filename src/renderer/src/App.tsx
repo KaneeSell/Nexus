@@ -1,22 +1,21 @@
-import AddIcon from '@mui/icons-material/Add';
+import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
+import CheckIcon from '@mui/icons-material/Check';
 import CodeIcon from '@mui/icons-material/Code';
-import FolderIcon from '@mui/icons-material/Folder';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
-import PushPinIcon from '@mui/icons-material/PushPin';
-import SettingsIcon from '@mui/icons-material/Settings';
+import HistoryIcon from '@mui/icons-material/History';
+import HomeIcon from '@mui/icons-material/Home';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import {
+  alpha,
   Box,
   Button,
   Chip,
   CssBaseline,
   Divider,
-  List,
-  ListItemButton,
-  ListItemIcon,
-  ListItemText,
+  IconButton,
   Menu,
   MenuItem,
   Paper,
@@ -24,11 +23,18 @@ import {
   Tab,
   Tabs,
   ThemeProvider,
+  Tooltip,
   Typography
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
+import {
+  getPackageManagerMeta,
+  NEXUS_DESIGN_TOKENS,
+  NEXUS_FONTS
+} from '../../shared/designSystem';
 import type { PipelineDTO, SavePipelineInput } from '../../shared/types';
 import { HistoryTab } from './components/HistoryTab';
+import { HomeScreen } from './components/HomeScreen';
 import { NewProjectDialog } from './components/NewProjectDialog';
 import { PipelineEditorDialog } from './components/PipelineEditorDialog';
 import { PipelinesTab } from './components/PipelinesTab';
@@ -45,21 +51,22 @@ import { createNexusTheme } from './theme';
 export function App() {
   const themeMode = useNexusStore((s) => s.themeMode);
   const projects = useNexusStore((s) => s.projects);
+  const pipelines = useNexusStore((s) => s.pipelines);
+  const runHistory = useNexusStore((s) => s.runHistory);
   const selectedProjectId = useNexusStore((s) => s.selectedProjectId);
   const currentTarget = useNexusStore((s) => s.currentTarget);
   const isScanning = useNexusStore((s) => s.isScanning);
-  const workspaceHistory = useNexusStore((s) => s.workspaceHistory);
   const detectedTools = useNexusStore((s) => s.detectedTools);
   const tabIndex = useNexusStore((s) => s.activeTab);
+  const activeView = useNexusStore((s) => s.activeView);
 
   const initApp = useNexusStore((s) => s.initApp);
   const applyLaunchOptions = useNexusStore((s) => s.applyLaunchOptions);
   const scanTarget = useNexusStore((s) => s.scanTarget);
   const pickAndScanFolder = useNexusStore((s) => s.pickAndScanFolder);
   const savePipeline = useNexusStore((s) => s.savePipeline);
-  const setSettingsOpen = useNexusStore((s) => s.setSettingsOpen);
-  const setNewProjectOpen = useNexusStore((s) => s.setNewProjectOpen);
   const setTabIndex = useNexusStore((s) => s.setActiveTab);
+  const setActiveView = useNexusStore((s) => s.setActiveView);
   const handleScanProgress = useNexusStore((s) => s.handleScanProgress);
   const handleRunLog = useNexusStore((s) => s.handleRunLog);
   const handleRunStatus = useNexusStore((s) => s.handleRunStatus);
@@ -70,6 +77,7 @@ export function App() {
   const [prefillScripts, setPrefillScripts] = useState<string[] | undefined>(undefined);
   const [ideMenuAnchor, setIdeMenuAnchor] = useState<HTMLElement | null>(null);
   const [aiMenuAnchor, setAiMenuAnchor] = useState<HTMLElement | null>(null);
+  const [copiedPath, setCopiedPath] = useState(false);
 
   const ideTools = useMemo(
     () => detectedTools.filter((t) => t.category === 'ide'),
@@ -81,6 +89,7 @@ export function App() {
   );
 
   const theme = useMemo(() => createNexusTheme(themeMode), [themeMode]);
+  const tokens = NEXUS_DESIGN_TOKENS[themeMode];
 
   const selectedProject = useMemo(
     () => projects.find((p) => p.id === selectedProjectId) ?? null,
@@ -136,6 +145,15 @@ export function App() {
     setTabIndex(1);
   };
 
+  const handleCopyProjectPath = async (projectPath: string): Promise<void> => {
+    await navigator.clipboard.writeText(projectPath);
+    setCopiedPath(true);
+    setTimeout(() => setCopiedPath(false), 1800);
+  };
+
+  const showHomeScreen = activeView === 'home' || (!currentTarget && !isScanning);
+  const showSidebar = !showHomeScreen || projects.length > 0;
+
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
@@ -153,97 +171,62 @@ export function App() {
         <ScanProgressBanner />
 
         <Box sx={{ flex: 1, display: 'flex', minHeight: 0 }}>
-          <ProjectSidebar />
+          {showSidebar && <ProjectSidebar />}
 
           <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-            <Box sx={{ flex: 1, overflowY: 'auto', p: 2.5 }}>
-              {!currentTarget && !isScanning ? (
+            <Box sx={{ flex: 1, overflowY: 'auto', p: { xs: 2, md: 3 } }}>
+              {showHomeScreen ? (
+                <HomeScreen />
+              ) : !selectedProject ? (
                 <Paper
                   variant="outlined"
                   sx={{
                     p: 4,
-                    maxWidth: 660,
+                    textAlign: 'center',
+                    maxWidth: 560,
                     mx: 'auto',
-                    mt: 4
+                    mt: 4,
+                    borderRadius: 3
                   }}
                 >
-                  <Typography variant="h5" fontWeight={700} gutterBottom>
-                    Bem-vindo ao Nexus
+                  <Typography variant="h6" gutterBottom>
+                    {isScanning ? 'Analisando workspace...' : 'Nenhum projeto encontrado nesta pasta'}
                   </Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                    Abra uma pasta com vários projetos (ex: <code>C:\Projetos\Pessoais</code>) ou
-                    um projeto individual — ou digite <code>nexus .</code> direto na barra de
-                    endereço do Windows Explorer.
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+                    {isScanning
+                      ? 'Consultando diretórios e indexando scripts e pipelines no SQLite...'
+                      : 'Selecione um projeto na barra lateral, escolha outra pasta ou volte para a tela inicial.'}
                   </Typography>
-
-                  <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap sx={{ mb: workspaceHistory.length > 0 ? 3 : 0 }}>
-                    <Button
-                      variant="contained"
-                      startIcon={<AddIcon />}
-                      onClick={() => setNewProjectOpen(true)}
-                    >
-                      Novo Projeto
-                    </Button>
-                    <Button
-                      variant="outlined"
-                      startIcon={<FolderOpenIcon />}
-                      onClick={() => void pickAndScanFolder()}
-                    >
-                      Selecionar Pasta
-                    </Button>
-                    <Button
-                      variant="outlined"
-                      startIcon={<SettingsIcon />}
-                      onClick={() => setSettingsOpen(true)}
-                    >
-                      Configurar Inicialização e CLI
-                    </Button>
-                  </Stack>
-
-                  {workspaceHistory.length > 0 && (
-                    <>
-                      <Divider sx={{ mb: 2 }} />
-                      <Typography variant="subtitle2" fontWeight={700} gutterBottom>
-                        Workspaces salvos e recentes
-                      </Typography>
-                      <List dense disablePadding>
-                        {workspaceHistory.slice(0, 6).map((item) => (
-                          <ListItemButton
-                            key={item.id}
-                            onClick={() => void scanTarget(item.path)}
-                            sx={{ borderRadius: 1 }}
-                          >
-                            <ListItemIcon sx={{ minWidth: 32 }}>
-                              {item.isPinned ? (
-                                <PushPinIcon fontSize="small" color="primary" />
-                              ) : (
-                                <FolderIcon fontSize="small" color="action" />
-                              )}
-                            </ListItemIcon>
-                            <ListItemText
-                              primary={item.name}
-                              secondary={item.path}
-                            />
-                          </ListItemButton>
-                        ))}
-                      </List>
-                    </>
+                  {!isScanning && (
+                    <Stack direction="row" spacing={1} justifyContent="center">
+                      <Button
+                        variant="outlined"
+                        startIcon={<HomeIcon />}
+                        onClick={() => setActiveView('home')}
+                      >
+                        Voltar ao Início
+                      </Button>
+                      <Button
+                        variant="contained"
+                        startIcon={<FolderOpenIcon />}
+                        onClick={() => void pickAndScanFolder()}
+                      >
+                        Abrir Outra Pasta
+                      </Button>
+                    </Stack>
                   )}
                 </Paper>
-              ) : !selectedProject ? (
-                <Paper variant="outlined" sx={{ p: 4, textAlign: 'center', maxWidth: 560, mx: 'auto', mt: 4 }}>
-                  <Typography variant="h6" gutterBottom>
-                    {isScanning ? 'Analisando pasta...' : 'Nenhum projeto selecionado'}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {isScanning
-                      ? 'Consultando diretórios e lendo package.json...'
-                      : 'Selecione um projeto na barra lateral ou abra outra pasta.'}
-                  </Typography>
-                </Paper>
               ) : (
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  <Paper variant="outlined" sx={{ p: 2 }}>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
+                  {/* Project Cockpit Hero Header */}
+                  <Paper
+                    variant="outlined"
+                    sx={{
+                      p: 2.5,
+                      borderRadius: 2.5,
+                      backgroundImage: tokens.heroGlow
+                    }}
+                  >
                     <Box
                       sx={{
                         display: 'flex',
@@ -253,41 +236,85 @@ export function App() {
                         gap: 2
                       }}
                     >
-                      <Box>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 0.75 }}>
                           <Typography variant="h5" fontWeight={700}>
                             {selectedProject.name}
                           </Typography>
                           {selectedProject.version && (
-                            <Chip size="small" label={`v${selectedProject.version}`} />
-                          )}
-                          <Chip
-                            size="small"
-                            color="primary"
-                            variant="outlined"
-                            label={selectedProject.packageManager}
-                          />
-                          {!selectedProject.hasNodeModules && (
                             <Chip
                               size="small"
-                              color="warning"
-                              variant="outlined"
-                              label="sem node_modules"
+                              label={`v${selectedProject.version}`}
+                              sx={{ fontFamily: NEXUS_FONTS.mono, fontSize: '0.72rem' }}
                             />
                           )}
+                          {(() => {
+                            const pmMeta = getPackageManagerMeta(selectedProject.packageManager);
+                            return (
+                              <Chip
+                                size="small"
+                                label={pmMeta.label}
+                                sx={{
+                                  fontFamily: NEXUS_FONTS.mono,
+                                  fontSize: '0.72rem',
+                                  color: pmMeta.color,
+                                  bgcolor: pmMeta.tint,
+                                  border: `1px solid ${alpha(pmMeta.color, 0.32)}`
+                                }}
+                              />
+                            );
+                          })()}
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            color={selectedProject.hasNodeModules ? 'success' : 'warning'}
+                            label={
+                              selectedProject.hasNodeModules
+                                ? 'node_modules pronto'
+                                : 'sem node_modules'
+                            }
+                          />
                         </Box>
+
                         {selectedProject.description && (
-                          <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+                          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
                             {selectedProject.description}
                           </Typography>
                         )}
-                        <Typography
-                          variant="caption"
-                          color="text.secondary"
-                          sx={{ fontFamily: 'monospace' }}
+
+                        <Box
+                          sx={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 0.5,
+                            px: 1,
+                            py: 0.35,
+                            borderRadius: 1.5,
+                            bgcolor: alpha(tokens.canvasBg, 0.7),
+                            border: `1px solid ${tokens.borderSubtle}`
+                          }}
                         >
-                          {selectedProject.path}
-                        </Typography>
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{ fontFamily: NEXUS_FONTS.mono }}
+                          >
+                            {selectedProject.path}
+                          </Typography>
+                          <Tooltip title={copiedPath ? 'Caminho copiado!' : 'Copiar caminho'}>
+                            <IconButton
+                              size="small"
+                              onClick={() => void handleCopyProjectPath(selectedProject.path)}
+                              sx={{ p: 0.35 }}
+                            >
+                              {copiedPath ? (
+                                <CheckIcon sx={{ fontSize: 13 }} color="success" />
+                              ) : (
+                                <ContentCopyIcon sx={{ fontSize: 13 }} />
+                              )}
+                            </IconButton>
+                          </Tooltip>
+                        </Box>
                       </Box>
 
                       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
@@ -386,16 +413,28 @@ export function App() {
                       </Stack>
                     </Box>
 
-                    <Divider sx={{ my: 1.5 }} />
+                    <Divider sx={{ my: 1.75 }} />
 
                     <Tabs
                       value={tabIndex}
                       onChange={(_e, next: number) => setTabIndex(next)}
-                      sx={{ minHeight: 38 }}
+                      sx={{ minHeight: 40 }}
                     >
-                      <Tab label={`Scripts (${selectedProject.scripts.length})`} sx={{ minHeight: 38 }} />
-                      <Tab label="Pipelines" sx={{ minHeight: 38 }} />
-                      <Tab label="Histórico" sx={{ minHeight: 38 }} />
+                      <Tab
+                        icon={<TerminalIcon sx={{ fontSize: 16 }} />}
+                        iconPosition="start"
+                        label={`Scripts (${selectedProject.scripts.length})`}
+                      />
+                      <Tab
+                        icon={<AccountTreeIcon sx={{ fontSize: 16 }} />}
+                        iconPosition="start"
+                        label={`Pipelines (${pipelines.length})`}
+                      />
+                      <Tab
+                        icon={<HistoryIcon sx={{ fontSize: 16 }} />}
+                        iconPosition="start"
+                        label={`Histórico (${runHistory.length})`}
+                      />
                     </Tabs>
                   </Paper>
 

@@ -58,6 +58,7 @@ function createMainWindow(launchOptions: CliLaunchOptions | null = null): Browse
     minWidth: 1024,
     minHeight: 680,
     show: false,
+    backgroundColor: '#070A10',
     title: 'Nexus — Orquestrador de Projetos',
     autoHideMenuBar: true,
     webPreferences: {
@@ -100,8 +101,7 @@ if (process.env.NEXUS_USER_DATA) {
   app.setPath('userData', process.env.NEXUS_USER_DATA);
 }
 
-const gotSingleInstanceLock =
-  process.env.NEXUS_E2E === '1' ? true : app.requestSingleInstanceLock();
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
 
 if (!gotSingleInstanceLock) {
   app.quit();

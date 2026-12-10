@@ -49,6 +49,7 @@ interface NexusState {
   githubUsername: string;
   githubToken: string;
   activeTab: number;
+  activeView: 'home' | 'workspace';
 
   currentTarget: string | null;
   workspaceMode: WorkspaceScanResult['mode'];
@@ -81,6 +82,7 @@ interface NexusState {
   setNewProjectOpen: (open: boolean) => void;
   saveGitHubConfig: (username: string, token: string) => Promise<void>;
   setActiveTab: (tabIndex: number) => void;
+  setActiveView: (view: 'home' | 'workspace') => void;
 
   setThemeMode: (mode: 'dark' | 'light') => Promise<void>;
   toggleTheme: () => Promise<void>;
@@ -159,6 +161,7 @@ export const useNexusStore = create<NexusState>((set, get) => ({
   githubUsername: 'KaneeSell',
   githubToken: '',
   activeTab: 0,
+  activeView: 'home',
 
   currentTarget: null,
   workspaceMode: 'empty',
@@ -398,6 +401,8 @@ export const useNexusStore = create<NexusState>((set, get) => ({
 
   setActiveTab: (tabIndex) => set({ activeTab: tabIndex }),
 
+  setActiveView: (view) => set({ activeView: view }),
+
   setThemeMode: async (mode) => {
     set({ themeMode: mode });
     await window.nexus.setSetting('themeMode', mode);
@@ -412,6 +417,7 @@ export const useNexusStore = create<NexusState>((set, get) => ({
     set({
       isScanning: true,
       scanError: null,
+      activeView: 'workspace',
       currentTarget: targetPath,
       scanProgress: {
         phase: 'starting',
@@ -473,7 +479,7 @@ export const useNexusStore = create<NexusState>((set, get) => ({
   },
 
   selectProject: async (projectId) => {
-    set({ selectedProjectId: projectId });
+    set({ selectedProjectId: projectId, activeView: 'workspace' });
     await get().refreshProjectData(projectId);
   },
 
