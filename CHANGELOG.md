@@ -4,6 +4,8 @@ Todas as mudanças notáveis do **Nexus** são documentadas neste arquivo seguin
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-10
+
 ### Adicionado
 - **Adapters Multi-Ecossistema e Suporte a Monorepos (`multiEcosystemAdapters.ts` + `workspaceScanner.ts`):**
   - Novos adaptadores para `Cargo.toml` (Rust), `pyproject.toml` (`uv`/`poetry`/`pip`), `go.mod` (Go), `Taskfile.yml`, `justfile`, `Makefile`, `mise.toml` e `docker-compose.yml` (`up`, `down`, `ps`, `up:<svc>`, `logs:<svc>`), além de coleta suplementar no mesmo diretório e descoberta de sub-pacotes em monorepos (`workspaces`, `pnpm-workspace.yaml`, `turbo.json`, `nx.json`).
