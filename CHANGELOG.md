@@ -4,6 +4,20 @@ Todas as mudanças notáveis do **Nexus** são documentadas neste arquivo seguin
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
+### Adicionado
+- **Criador de Projetos — Listas Compactas, Filtros Avançados e APIs ao Vivo (`NewProjectDialog` + `registryApi.ts` + `creatorListUtils.ts`):**
+  - Modal ampliado (`maxWidth="lg"`) com rolagem isolada por lista, alternador **Grade / Lista compacta**, busca instantânea, chips de categoria/linguagem, ordenação (`Populares`, `Downloads`, `A–Z`, `Templates`, `Recentes`, `Estrelas`) e paginação progressiva (`Mostrar mais (+N)`) nas abas **Montar Stack**, **Meus Templates** e **Templates Públicos**.
+  - **Go Proxy API** (`proxy.golang.org`) e **NuGet FlatContainer API** (`api.nuget.org`) integradas para metadados ao vivo de Go e .NET sem depender do rate-limit do GitHub.
+  - **Seletor de Versões Reais (`fetchPackageVersions`):** `Autocomplete` pesquisável no modo *Fixar versão específica* consultando versões estáveis e tags (`latest`, `lts`, `next`) diretamente no npm, PyPI, Crates.io, Packagist, Go Proxy, NuGet e GitHub Releases.
+  - **Versões ao Vivo de Add-ons e Runtimes:** menus enriquecidos (2 linhas com descrição e versão atual de ORMs, estilização, auth e linters via `fetchLiveAddonVersions`) e badge de versão LTS/atual da linguagem via `endoflife.date` (`fetchRuntimeReleases`).
+  - **Templates `.gitignore` Sempre Atualizados (`fetchGitignoreTemplate`):** consulta a API `toptal.com/developers/gitignore` para gerar `.gitignore` oficial por stack com fallback local offline.
+  - **Starters Oficiais via npm API (`searchNpmStarters`) e Paginação GitHub Expandida:** busca até 200 repositórios do usuário (2 páginas), tópicos rápidos em 1 clique e fallback automático para starters do npm em caso de rate-limit (HTTP 403/429) no GitHub.
+
+### Corrigido
+- **CLI (`nexus`):** prioridade garantida para a entrada do Nexus no `PATH` do usuário, roteamento correto de flags globais (`--headless`, `--dry-run`, etc.) para o banco SQLite e eliminação do aviso `DEP0190` no spawn de comandos.
+
 ## [0.6.1] - 2026-11-26
 
 ### Alterado
