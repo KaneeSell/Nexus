@@ -4,6 +4,11 @@ Todas as mudanças notáveis do **Nexus** são documentadas neste arquivo seguin
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-10
+
+### Alterado
+- Atualização para v0.8.2.
+
 ## [0.8.1] - 2026-12-10
 
 ### Alterado
