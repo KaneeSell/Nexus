@@ -355,6 +355,53 @@ describe('projectScaffolder', () => {
     );
     expect(failExitRes.exitCode).toBe(1);
   });
+
+  it('retries npm install with --legacy-peer-deps automatically on ERESOLVE errors', async () => {
+    const { fsOps } = createMemoryFs(['C:\\Projects']);
+    const events: CreateProjectProgressEvent[] = [];
+    const execEresolve = vi.fn(
+      async (cmd: string, _cwd: string, onChunk: (s: 'stdout' | 'stderr', c: string) => void) => {
+        if (cmd === 'npm install -D typescript tsx @types/node vitest') {
+          onChunk('stderr', 'npm error code ERESOLVE\nnpm error ERESOLVE could not resolve\n');
+          return { exitCode: 1 };
+        }
+        onChunk('stdout', `ok: ${cmd}\n`);
+        return { exitCode: 0 };
+      }
+    );
+
+    const res = await executeCreateProject(
+      {
+        mode: 'stack',
+        projectName: 'eresolve-app',
+        parentDir: 'C:\\Projects',
+        installDeps: true,
+        initGit: false,
+        stack: {
+          platform: 'backend',
+          language: 'typescript',
+          frameworkId: 'hono',
+          database: 'none',
+          orm: 'none',
+          styling: 'none',
+          auth: 'none',
+          packageManager: 'npm',
+          versionMode: 'latest',
+          includeTests: true
+        }
+      },
+      (e) => events.push(e),
+      { execCommand: okResExec(execEresolve), fsOps }
+    );
+
+    expect(res.ok).toBe(true);
+    expect(execEresolve).toHaveBeenCalledWith(
+      'npm install -D typescript tsx @types/node vitest --legacy-peer-deps',
+      expect.any(String),
+      expect.any(Function)
+    );
+    expect(events.some((e) => (e.chunk ?? '').includes('--legacy-peer-deps'))).toBe(true);
+  });
 });
 
 function okResExec(fn: ReturnType<typeof vi.fn>) {

@@ -143,7 +143,7 @@ describe('scaffoldPlan', () => {
     expect(plan.commands.some((c) => c.command.includes('pnpm add @prisma/client next-auth'))).toBe(
       true
     );
-    expect(plan.commands.some((c) => c.command.includes('pnpm add -D prisma vitest'))).toBe(true);
+    expect(plan.commands.some((c) => c.command.includes('pnpm add -D prisma vitest @types/node@latest'))).toBe(true);
     expect(plan.files.some((f) => f.relativePath === 'prisma/schema.prisma')).toBe(true);
     expect(plan.files.some((f) => f.relativePath === 'Dockerfile')).toBe(true);
   });

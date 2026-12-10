@@ -129,7 +129,13 @@ test.describe('Nexus Desktop E2E', () => {
     await page.getByRole('button', { name: 'Novo Projeto' }).first().click();
     const dialog = page.getByRole('dialog');
 
-    // Stack tab list controls: search, all ecosystems toggle, compact view, pinned version autocomplete
+    // Stack tab list controls: search, all ecosystems toggle, compact view
+    await expect(dialog.getByText('Recursos do Ambiente')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Gerenciar recursos' }).click();
+    await expect(dialog.getByText('Node.js', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Desta Stack', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Gerenciar recursos' }).click();
+
     await dialog.getByPlaceholder('Filtrar frameworks por nome, pacote ou recurso...').fill('hono');
     await expect(dialog.getByText('Hono', { exact: true })).toBeVisible();
     await dialog.getByPlaceholder('Filtrar frameworks por nome, pacote ou recurso...').fill('');

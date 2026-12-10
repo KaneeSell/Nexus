@@ -41,7 +41,17 @@ describe('preflightCheck', () => {
         parentDir: 'C:\\P',
         installDeps: true
       }).map((t) => t.tool)
-    ).toEqual(['git', 'npm']);
+    ).toEqual(['git', 'node', 'npm']);
+
+    expect(
+      getRequiredToolsForInput({
+        mode: 'github-template',
+        projectName: 'tpl',
+        parentDir: 'C:\\P',
+        installDeps: true,
+        packageManager: 'pnpm'
+      }).map((t) => t.tool)
+    ).toEqual(['git', 'node', 'pnpm']);
 
     expect(
       getRequiredToolsForInput({
@@ -54,6 +64,7 @@ describe('preflightCheck', () => {
 
     expect(getRequiredToolsForInput(stackInput('typescript')).map((t) => t.tool)).toEqual([
       'node',
+      'npm',
       'pnpm',
       'git'
     ]);
@@ -63,9 +74,16 @@ describe('preflightCheck', () => {
       )
     ).toEqual(['node']);
     expect(getRequiredToolsForInput(stackInput('python', { initGit: false })).map((t) => t.tool)).toEqual([
-      'python'
+      'python',
+      'pip'
     ]);
+    expect(
+      getRequiredToolsForInput(stackInput('python', { installDeps: false, initGit: false })).map(
+        (t) => t.tool
+      )
+    ).toEqual(['python']);
     expect(getRequiredToolsForInput(stackInput('php', { initGit: false })).map((t) => t.tool)).toEqual([
+      'php',
       'composer'
     ]);
     expect(getRequiredToolsForInput(stackInput('go', { initGit: false })).map((t) => t.tool)).toEqual([
@@ -80,7 +98,19 @@ describe('preflightCheck', () => {
     expect(getRequiredToolsForInput(stackInput('dart', { initGit: false })).map((t) => t.tool)).toEqual([
       'flutter'
     ]);
-    expect(getRequiredToolsForInput(stackInput('java', { initGit: false }))).toEqual([]);
+    expect(getRequiredToolsForInput(stackInput('java', { initGit: false })).map((t) => t.tool)).toEqual([
+      'java'
+    ]);
+    const tauriTools = getRequiredToolsForInput({
+      ...stackInput('typescript', { initGit: false }),
+      stack: {
+        ...stackInput('typescript').stack!,
+        frameworkId: 'tauri',
+        includeDocker: true
+      }
+    });
+    expect(tauriTools.map((t) => t.tool)).toEqual(['node', 'npm', 'pnpm', 'cargo', 'docker']);
+    expect(tauriTools.find((t) => t.tool === 'docker')?.required).toBe(false);
     expect(
       getRequiredToolsForInput({ mode: 'stack', projectName: 'x', parentDir: 'C:\\P' })
     ).toEqual([]);
@@ -93,6 +123,7 @@ describe('preflightCheck', () => {
 
     expect(statuses).toEqual([
       { tool: 'node', available: true, version: 'v22.0.0', required: true },
+      { tool: 'npm', available: false, version: null, required: true },
       { tool: 'pnpm', available: false, version: null, required: true },
       { tool: 'git', available: false, version: null, required: true }
     ]);
@@ -156,6 +187,21 @@ describe('preflightCheck', () => {
   it('handles go version arg and default checkCreatorPreflight deps', async () => {
     const goVer = await defaultRunVersionCheck('go');
     expect(goVer === null || goVer.includes('go')).toBe(true);
+
+    const javaChild = new EventEmitter() as EventEmitter & {
+      stdout: EventEmitter;
+      stderr: EventEmitter;
+      kill: () => void;
+    };
+    javaChild.stdout = new EventEmitter();
+    javaChild.stderr = new EventEmitter();
+    javaChild.kill = () => {};
+    const javaPromise = defaultRunVersionCheck('java', {
+      spawnFn: (() => javaChild) as never
+    });
+    javaChild.stderr.emit('data', Buffer.from('openjdk version "21.0.5"\n'));
+    javaChild.emit('close', 0);
+    expect(await javaPromise).toContain('21.0.5');
 
     const defaultRes = await checkCreatorPreflight({
       mode: 'stack',
