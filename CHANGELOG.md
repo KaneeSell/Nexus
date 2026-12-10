@@ -4,6 +4,17 @@ Todas as mudanças notáveis do **Nexus** são documentadas neste arquivo seguin
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-10
+
+### Adicionado
+- **Gerenciador Completo de Recursos do Ambiente em Criar Novo Projeto (`toolRegistry.ts` + `environmentManager.ts` + `NewProjectDialog.tsx`):**
+  - Verificação automática ao abrir o modal de **16 ferramentas** (`node`, `npm`, `pnpm`, `yarn`, `bun`, `git`, `python`, `pip`, `go`, `cargo`, `php`, `composer`, `java`, `dotnet`, `flutter`, `docker`), comparando a versão instalada com a última versão/LTS ao vivo.
+  - Painel **Recursos do Ambiente** com filtros (`Todos`, `Desta Stack`, `Não instalados`, `Atualizações`), instalação individual (`Instalar <Ferramenta>`), atualização individual e **Atualizar todos (N)** em 1 clique.
+  - Indicadores visuais nas linguagens, frameworks e gerenciadores sem bloquear a seleção; botão secundário **Apenas instalar recursos** e botão principal dinâmico (**Instalar `<Nome>` e Criar Projeto** / **Instalar Recursos (N) e Criar Projeto** em cor de alerta) que instala dependências ausentes (com refresh de `PATH` no Windows) antes de criar o projeto.
+
+### Corrigido
+- **Criador de Projetos (`scaffoldPlan.ts` + `projectScaffolder.ts`):** prevenção e recuperação automática para erros `ERESOLVE` no `npm install` (ex.: `vitest` em projetos `create-next-app` com `@types/node@^20`), incluindo `@types/node@latest` junto ao `vitest` em projetos TypeScript com scaffolder externo e reexecução automática com `--legacy-peer-deps` quando `ERESOLVE` ocorrer.
+
 ## [0.7.1] - 2026-12-10
 
 ### Alterado
