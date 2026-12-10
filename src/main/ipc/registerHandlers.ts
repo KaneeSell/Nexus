@@ -24,8 +24,13 @@ import { FRAMEWORK_CATALOG } from '../../shared/projectCatalog';
 import { executeCreateProject } from '../creator/projectScaffolder';
 import { checkCreatorPreflight } from '../creator/preflightCheck';
 import {
+  fetchGitignoreTemplate,
+  fetchLiveAddonVersions,
   fetchLiveStackMeta,
+  fetchPackageVersions,
+  fetchRuntimeReleases,
   listUserGitHubTemplates,
+  searchNpmStarters,
   searchPublicGitHubTemplates
 } from '../creator/registryApi';
 import { buildScaffoldPlan } from '../creator/scaffoldPlan';
@@ -588,6 +593,33 @@ export function registerIpcHandlers(
   );
 
   ipcMain.handle(
+    'creator:fetchPackageVersions',
+    async (_event, frameworkId: string, forceRefresh?: boolean) => {
+      const prisma = getPrisma();
+      const tokenRow = await prisma.appSetting.findUnique({ where: { key: 'githubToken' } });
+      return fetchPackageVersions(frameworkId, {
+        forceRefresh: Boolean(forceRefresh),
+        token: tokenRow?.value ?? null
+      });
+    }
+  );
+
+  ipcMain.handle('creator:fetchAddonVersions', async (_event, forceRefresh?: boolean) => {
+    return fetchLiveAddonVersions({ forceRefresh: Boolean(forceRefresh) });
+  });
+
+  ipcMain.handle('creator:fetchRuntimeReleases', async (_event, forceRefresh?: boolean) => {
+    return fetchRuntimeReleases({ forceRefresh: Boolean(forceRefresh) });
+  });
+
+  ipcMain.handle(
+    'creator:searchNpmStarters',
+    async (_event, query: string, forceRefresh?: boolean) => {
+      return searchNpmStarters(query, { forceRefresh: Boolean(forceRefresh) });
+    }
+  );
+
+  ipcMain.handle(
     'creator:listUserTemplates',
     async (
       _event,
@@ -609,13 +641,20 @@ export function registerIpcHandlers(
     async (
       _event,
       query: string,
-      options?: { token?: string | null; forceRefresh?: boolean }
+      options?: {
+        token?: string | null;
+        forceRefresh?: boolean;
+        sort?: 'stars' | 'updated';
+        language?: string | null;
+      }
     ) => {
       const prisma = getPrisma();
       const tokenRow = await prisma.appSetting.findUnique({ where: { key: 'githubToken' } });
       return searchPublicGitHubTemplates(query, {
         token: options?.token ?? tokenRow?.value ?? null,
-        forceRefresh: options?.forceRefresh
+        forceRefresh: options?.forceRefresh,
+        sort: options?.sort,
+        language: options?.language
       });
     }
   );
@@ -640,6 +679,8 @@ export function registerIpcHandlers(
       const metaMap = await fetchLiveStackMeta([input.stack.frameworkId]);
       resolvedMeta = metaMap[input.stack.frameworkId] ?? null;
     }
+    const liveGitignore =
+      input.mode === 'stack' && input.stack ? await fetchGitignoreTemplate(input.stack) : null;
     return executeCreateProject(
       input,
       (progress: CreateProjectProgressEvent) => {
@@ -647,7 +688,7 @@ export function registerIpcHandlers(
           senderWin.webContents.send('creator:progress', progress);
         }
       },
-      { resolvedMeta }
+      { resolvedMeta, liveGitignore }
     );
   });
 }

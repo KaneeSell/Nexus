@@ -62,10 +62,18 @@ const nexusApi: NexusAPI = {
   getFrameworkCatalog: () => ipcRenderer.invoke('creator:getCatalog'),
   fetchLiveStackMeta: (frameworkIds, forceRefresh) =>
     ipcRenderer.invoke('creator:fetchLiveMeta', frameworkIds, forceRefresh),
+  fetchPackageVersions: (frameworkId, forceRefresh) =>
+    ipcRenderer.invoke('creator:fetchPackageVersions', frameworkId, forceRefresh),
+  fetchLiveAddonVersions: (forceRefresh) =>
+    ipcRenderer.invoke('creator:fetchAddonVersions', forceRefresh),
+  fetchRuntimeReleases: (forceRefresh) =>
+    ipcRenderer.invoke('creator:fetchRuntimeReleases', forceRefresh),
   listUserGitHubTemplates: (username, options) =>
     ipcRenderer.invoke('creator:listUserTemplates', username, options),
   searchPublicGitHubTemplates: (query, options) =>
     ipcRenderer.invoke('creator:searchPublicTemplates', query, options),
+  searchNpmStarters: (query, forceRefresh) =>
+    ipcRenderer.invoke('creator:searchNpmStarters', query, forceRefresh),
   previewProjectPlan: (input) => ipcRenderer.invoke('creator:previewPlan', input),
   checkCreatorPreflight: (input) => ipcRenderer.invoke('creator:preflight', input),
   createProject: (input) => ipcRenderer.invoke('creator:createProject', input),

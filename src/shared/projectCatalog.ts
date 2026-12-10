@@ -7,6 +7,7 @@ import type {
   OrmOptionId,
   ProjectLanguage,
   ProjectPlatform,
+  RegistryProvider,
   StackPresetItem,
   StackSelectionInput,
   StylingOptionId
@@ -458,7 +459,7 @@ export const FRAMEWORK_CATALOG: FrameworkCatalogItem[] = [
     category: 'Go API',
     popularityScore: 87,
     recommended: true,
-    registrySource: { provider: 'github', packageName: 'gin-gonic/gin' },
+    registrySource: { provider: 'go', packageName: 'github.com/gin-gonic/gin' },
     supportedDatabases: ['none', 'sqlite', 'postgresql', 'mysql'],
     supportedOrms: ['none', 'gorm'],
     supportedStyling: ['none'],
@@ -512,7 +513,7 @@ export const FRAMEWORK_CATALOG: FrameworkCatalogItem[] = [
     category: '.NET API',
     popularityScore: 89,
     recommended: true,
-    registrySource: { provider: 'github', packageName: 'dotnet/aspnetcore' },
+    registrySource: { provider: 'nuget', packageName: 'Microsoft.AspNetCore.OpenApi' },
     supportedDatabases: ['none', 'sqlite', 'postgresql', 'mysql'],
     supportedOrms: ['none', 'ef-core'],
     supportedStyling: ['none'],
@@ -747,3 +748,62 @@ export function buildGithubTemplateSearchQuery(selection: Partial<StackSelection
 
   return parts.join(' ').trim() || 'nextjs prisma typescript';
 }
+
+export interface AddonRegistrySource {
+  provider: RegistryProvider;
+  packageName: string;
+}
+
+export const ADDON_REGISTRY_SOURCES: Record<string, AddonRegistrySource> = {
+  prisma: { provider: 'npm', packageName: 'prisma' },
+  drizzle: { provider: 'npm', packageName: 'drizzle-orm' },
+  typeorm: { provider: 'npm', packageName: 'typeorm' },
+  mongoose: { provider: 'npm', packageName: 'mongoose' },
+  sqlalchemy: { provider: 'pypi', packageName: 'sqlalchemy' },
+  sqlmodel: { provider: 'pypi', packageName: 'sqlmodel' },
+  sqlx: { provider: 'crates', packageName: 'sqlx' },
+  gorm: { provider: 'go', packageName: 'gorm.io/gorm' },
+  'ef-core': { provider: 'nuget', packageName: 'Microsoft.EntityFrameworkCore' },
+  tailwind: { provider: 'npm', packageName: 'tailwindcss' },
+  mui: { provider: 'npm', packageName: '@mui/material' },
+  authjs: { provider: 'npm', packageName: 'next-auth' },
+  'better-auth': { provider: 'npm', packageName: 'better-auth' },
+  jwt: { provider: 'npm', packageName: 'jose' },
+  biome: { provider: 'npm', packageName: '@biomejs/biome' },
+  'eslint-prettier': { provider: 'npm', packageName: 'eslint' }
+};
+
+export interface RuntimeProductMeta {
+  product: string;
+  label: string;
+  fallbackVersion: string;
+}
+
+export const LANGUAGE_RUNTIME_PRODUCTS: Record<ProjectLanguage, RuntimeProductMeta> = {
+  typescript: { product: 'nodejs', label: 'Node.js', fallbackVersion: '22' },
+  javascript: { product: 'nodejs', label: 'Node.js', fallbackVersion: '22' },
+  python: { product: 'python', label: 'Python', fallbackVersion: '3.13' },
+  rust: { product: 'rust', label: 'Rust', fallbackVersion: '1.85' },
+  go: { product: 'go', label: 'Go', fallbackVersion: '1.24' },
+  php: { product: 'php', label: 'PHP', fallbackVersion: '8.4' },
+  java: { product: 'openjdk', label: 'OpenJDK', fallbackVersion: '21' },
+  csharp: { product: 'dotnet', label: '.NET', fallbackVersion: '9.0' },
+  dart: { product: 'dart', label: 'Dart', fallbackVersion: '3.7' }
+};
+
+export interface PublicTemplateQuickTopic {
+  id: string;
+  label: string;
+  query: string;
+}
+
+export const PUBLIC_TEMPLATE_QUICK_TOPICS: PublicTemplateQuickTopic[] = [
+  { id: 'nextjs-saas', label: 'Next.js + Prisma', query: 'nextjs prisma typescript template' },
+  { id: 'vite-react', label: 'React + Vite + Tailwind', query: 'react vite tailwind typescript template' },
+  { id: 'hono-api', label: 'Hono API', query: 'hono typescript starter' },
+  { id: 'nestjs-api', label: 'NestJS API', query: 'nestjs prisma starter' },
+  { id: 'fastapi', label: 'FastAPI Python', query: 'fastapi template' },
+  { id: 'electron', label: 'Electron + Vite', query: 'electron vite react typescript template' },
+  { id: 'tauri', label: 'Tauri Desktop', query: 'tauri react typescript template' },
+  { id: 'expo', label: 'Expo Mobile', query: 'expo react native typescript template' }
+];

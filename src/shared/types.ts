@@ -268,7 +268,34 @@ export type LicenseOptionId = 'none' | 'mit' | 'apache-2.0';
 
 export type ProjectVersionMode = 'latest' | 'pinned';
 
-export type RegistryProvider = 'npm' | 'pypi' | 'crates' | 'packagist' | 'github';
+export type RegistryProvider = 'npm' | 'pypi' | 'crates' | 'packagist' | 'go' | 'nuget' | 'github';
+
+export interface PackageVersionOption {
+  version: string;
+  tag?: string | null;
+  publishedAt?: string | null;
+}
+
+export interface RuntimeReleaseInfo {
+  language: ProjectLanguage;
+  product: string;
+  latestVersion: string;
+  ltsVersion: string | null;
+  source: 'live' | 'fallback';
+}
+
+export interface NpmStarterPackageDTO {
+  name: string;
+  version: string;
+  description: string | null;
+  keywords: string[];
+  updatedAt: string;
+  npmUrl: string;
+  repositoryUrl: string | null;
+  cloneUrl: string | null;
+  fullName: string | null;
+  monthlyDownloadsScore: number;
+}
 
 export interface FrameworkCatalogItem {
   id: string;
@@ -480,14 +507,26 @@ export interface NexusAPI {
     frameworkIds: string[],
     forceRefresh?: boolean
   ) => Promise<Record<string, LivePackageMeta>>;
+  fetchPackageVersions: (
+    frameworkId: string,
+    forceRefresh?: boolean
+  ) => Promise<PackageVersionOption[]>;
+  fetchLiveAddonVersions: (forceRefresh?: boolean) => Promise<Record<string, string>>;
+  fetchRuntimeReleases: (forceRefresh?: boolean) => Promise<Record<ProjectLanguage, RuntimeReleaseInfo>>;
   listUserGitHubTemplates: (
     username: string,
     options?: { includeAllRepos?: boolean; token?: string | null; forceRefresh?: boolean }
   ) => Promise<GitHubTemplateDTO[]>;
   searchPublicGitHubTemplates: (
     query: string,
-    options?: { token?: string | null; forceRefresh?: boolean }
+    options?: {
+      token?: string | null;
+      forceRefresh?: boolean;
+      sort?: 'stars' | 'updated';
+      language?: string | null;
+    }
   ) => Promise<GitHubTemplateDTO[]>;
+  searchNpmStarters: (query: string, forceRefresh?: boolean) => Promise<NpmStarterPackageDTO[]>;
   previewProjectPlan: (input: CreateProjectInput) => Promise<ScaffoldPlanPreview>;
   checkCreatorPreflight: (input: CreateProjectInput) => Promise<PreflightToolStatus[]>;
   createProject: (input: CreateProjectInput) => Promise<CreateProjectResult>;

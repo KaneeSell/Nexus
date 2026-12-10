@@ -1,16 +1,20 @@
 import AddIcon from '@mui/icons-material/Add';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import ClearIcon from '@mui/icons-material/Clear';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import GitHubIcon from '@mui/icons-material/GitHub';
+import GridViewIcon from '@mui/icons-material/GridView';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import PublicIcon from '@mui/icons-material/Public';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import SearchIcon from '@mui/icons-material/Search';
 import StarIcon from '@mui/icons-material/Star';
+import ViewListIcon from '@mui/icons-material/ViewList';
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Card,
@@ -28,21 +32,39 @@ import {
   FormControl,
   FormControlLabel,
   IconButton,
+  InputAdornment,
   InputLabel,
   LinearProgress,
   MenuItem,
+  Paper,
   Select,
   Stack,
   Switch,
   Tab,
   Tabs,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography
 } from '@mui/material';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  extractFrameworkCategories,
+  extractTemplateLanguages,
+  filterAndSortFrameworks,
+  filterAndSortGitHubTemplates,
+  filterNpmStarters,
+  formatRelativeDatePtBr,
+  paginateItems,
+  type FrameworkSortBy,
+  type TemplateSortBy
+} from '../../../shared/creatorListUtils';
+import {
+  AUTH_OPTIONS,
   buildGithubTemplateSearchQuery,
+  DATABASE_OPTIONS,
+  FRAMEWORK_CATALOG,
   getAvailableAuth,
   getAvailableDatabases,
   getAvailableFrameworks,
@@ -50,11 +72,15 @@ import {
   getAvailableOrms,
   getAvailableStyling,
   getFrameworkById,
+  LANGUAGE_RUNTIME_PRODUCTS,
   LICENSE_OPTIONS,
   LINTER_OPTIONS,
+  ORM_OPTIONS,
   PLATFORM_OPTIONS,
+  PUBLIC_TEMPLATE_QUICK_TOPICS,
   sanitizeProjectName,
-  STACK_PRESETS
+  STACK_PRESETS,
+  STYLING_OPTIONS
 } from '../../../shared/projectCatalog';
 import type {
   AuthOptionId,
@@ -63,21 +89,33 @@ import type {
   CreateProjectProgressEvent,
   CreateProjectResult,
   DatabaseOptionId,
+  FrameworkCatalogItem,
   GitHubTemplateDTO,
   LicenseOptionId,
   LinterOptionId,
   LivePackageMeta,
+  NpmStarterPackageDTO,
   OrmOptionId,
   PackageManager,
+  PackageVersionOption,
   PreflightToolStatus,
   ProjectLanguage,
   ProjectPlatform,
   ProjectVersionMode,
+  RuntimeReleaseInfo,
   ScaffoldPlanPreview,
   StackPresetItem,
   StylingOptionId
 } from '../../../shared/types';
 import { useNexusStore } from '../store/useNexusStore';
+
+const PAGE_SIZE = 24;
+
+const SELECT_MENU_PROPS = {
+  PaperProps: {
+    sx: { maxHeight: 320 }
+  }
+};
 
 function formatDownloads(n: number | null): string | null {
   if (n === null || n <= 0) return null;
@@ -85,6 +123,19 @@ function formatDownloads(n: number | null): string | null {
   if (n >= 1_000) return `${(n / 1_000).toFixed(0)}k/mês`;
   return `${n}/mês`;
 }
+
+function buildOptionDescriptionMap<T extends string>(
+  list: Array<{ id: T; description: string }>
+): Record<string, string> {
+  return Object.fromEntries(list.map((item) => [item.id, item.description]));
+}
+
+const DB_DESC = buildOptionDescriptionMap(DATABASE_OPTIONS);
+const ORM_DESC = buildOptionDescriptionMap(ORM_OPTIONS);
+const STYLING_DESC = buildOptionDescriptionMap(STYLING_OPTIONS);
+const AUTH_DESC = buildOptionDescriptionMap(AUTH_OPTIONS);
+const LINTER_DESC = buildOptionDescriptionMap(LINTER_OPTIONS);
+const LICENSE_DESC = buildOptionDescriptionMap(LICENSE_OPTIONS);
 
 export function NewProjectDialog() {
   const open = useNexusStore((s) => s.newProjectOpen);
@@ -115,26 +166,50 @@ export function NewProjectDialog() {
   const [includeCi, setIncludeCi] = useState<boolean>(false);
   const [preflight, setPreflight] = useState<PreflightToolStatus[]>([]);
 
-  // Live registry metadata
+  // Framework list controls
+  const [fwSearch, setFwSearch] = useState<string>('');
+  const [fwCategory, setFwCategory] = useState<string>('all');
+  const [fwShowAllEcosystems, setFwShowAllEcosystems] = useState<boolean>(false);
+  const [fwSortBy, setFwSortBy] = useState<FrameworkSortBy>('popularity');
+  const [fwViewMode, setFwViewMode] = useState<'grid' | 'compact'>('grid');
+
+  // Live registry metadata, versions, add-ons & runtimes
   const [liveMeta, setLiveMeta] = useState<Record<string, LivePackageMeta>>({});
   const [loadingMeta, setLoadingMeta] = useState<boolean>(false);
+  const [packageVersions, setPackageVersions] = useState<PackageVersionOption[]>([]);
+  const [loadingVersions, setLoadingVersions] = useState<boolean>(false);
+  const [addonVersions, setAddonVersions] = useState<Record<string, string>>({});
+  const [runtimeReleases, setRuntimeReleases] = useState<
+    Partial<Record<ProjectLanguage, RuntimeReleaseInfo>>
+  >({});
 
-  // User GitHub templates state
+  // User GitHub templates state + list controls
   const [userSearchName, setUserSearchName] = useState<string>(githubUsername || 'KaneeSell');
   const [includeAllRepos, setIncludeAllRepos] = useState<boolean>(false);
   const [userTemplates, setUserTemplates] = useState<GitHubTemplateDTO[]>([]);
   const [loadingUserTemplates, setLoadingUserTemplates] = useState<boolean>(false);
   const [userTemplatesError, setUserTemplatesError] = useState<string | null>(null);
   const [selectedUserTemplate, setSelectedUserTemplate] = useState<GitHubTemplateDTO | null>(null);
+  const [userFilterText, setUserFilterText] = useState<string>('');
+  const [userLangFilter, setUserLangFilter] = useState<string>('all');
+  const [userSortBy, setUserSortBy] = useState<TemplateSortBy>('smart');
+  const [userViewMode, setUserViewMode] = useState<'grid' | 'compact'>('grid');
+  const [userPage, setUserPage] = useState<number>(1);
 
-  // Public GitHub templates state
+  // Public GitHub templates & npm starters state + list controls
+  const [publicSource, setPublicSource] = useState<'github' | 'npm'>('github');
   const [publicQuery, setPublicQuery] = useState<string>('nextjs prisma sqlite typescript');
   const [publicTemplates, setPublicTemplates] = useState<GitHubTemplateDTO[]>([]);
+  const [npmStarters, setNpmStarters] = useState<NpmStarterPackageDTO[]>([]);
   const [loadingPublicTemplates, setLoadingPublicTemplates] = useState<boolean>(false);
   const [publicTemplatesError, setPublicTemplatesError] = useState<string | null>(null);
   const [selectedPublicTemplate, setSelectedPublicTemplate] = useState<GitHubTemplateDTO | null>(
     null
   );
+  const [publicLangFilter, setPublicLangFilter] = useState<string>('all');
+  const [publicSortBy, setPublicSortBy] = useState<'stars' | 'updated'>('stars');
+  const [publicViewMode, setPublicViewMode] = useState<'grid' | 'compact'>('grid');
+  const [publicPage, setPublicPage] = useState<number>(1);
 
   // Shared destination & execution state
   const [projectName, setProjectName] = useState<string>('meu-novo-projeto');
@@ -156,6 +231,25 @@ export function NewProjectDialog() {
     () => getAvailableFrameworks(platform, language),
     [platform, language]
   );
+  const baseFrameworkPool = useMemo(
+    () => (fwShowAllEcosystems ? FRAMEWORK_CATALOG : availableFrameworks),
+    [fwShowAllEcosystems, availableFrameworks]
+  );
+  const frameworkCategories = useMemo(
+    () => extractFrameworkCategories(baseFrameworkPool),
+    [baseFrameworkPool]
+  );
+  const displayedFrameworks = useMemo(
+    () =>
+      filterAndSortFrameworks(baseFrameworkPool, {
+        search: fwSearch,
+        category: fwCategory,
+        sortBy: fwSortBy,
+        liveMeta
+      }),
+    [baseFrameworkPool, fwSearch, fwCategory, fwSortBy, liveMeta]
+  );
+
   const selectedFramework = useMemo(() => getFrameworkById(frameworkId), [frameworkId]);
   const availableDatabases = useMemo(() => getAvailableDatabases(frameworkId), [frameworkId]);
   const availableOrms = useMemo(
@@ -164,8 +258,48 @@ export function NewProjectDialog() {
   );
   const availableStyling = useMemo(() => getAvailableStyling(frameworkId), [frameworkId]);
   const availableAuth = useMemo(() => getAvailableAuth(frameworkId), [frameworkId]);
-
   const sanitizedName = useMemo(() => sanitizeProjectName(projectName), [projectName]);
+
+  // User templates derived filtered + paginated lists
+  const userTemplateLanguages = useMemo(
+    () => extractTemplateLanguages(userTemplates, 6),
+    [userTemplates]
+  );
+  const filteredUserTemplates = useMemo(
+    () =>
+      filterAndSortGitHubTemplates(userTemplates, {
+        search: userFilterText,
+        language: userLangFilter,
+        sortBy: userSortBy
+      }),
+    [userTemplates, userFilterText, userLangFilter, userSortBy]
+  );
+  const pagedUserTemplates = useMemo(
+    () => paginateItems(filteredUserTemplates, userPage, PAGE_SIZE),
+    [filteredUserTemplates, userPage]
+  );
+
+  // Public templates derived filtered + paginated lists
+  const publicTemplateLanguages = useMemo(
+    () => extractTemplateLanguages(publicTemplates, 6),
+    [publicTemplates]
+  );
+  const filteredPublicTemplates = useMemo(
+    () =>
+      filterAndSortGitHubTemplates(publicTemplates, {
+        language: publicLangFilter,
+        sortBy: publicSortBy === 'updated' ? 'updated' : 'stars'
+      }),
+    [publicTemplates, publicLangFilter, publicSortBy]
+  );
+  const pagedPublicTemplates = useMemo(
+    () => paginateItems(filteredPublicTemplates, publicPage, PAGE_SIZE),
+    [filteredPublicTemplates, publicPage]
+  );
+  const filteredNpmStarters = useMemo(
+    () => filterNpmStarters(npmStarters, ''),
+    [npmStarters]
+  );
 
   // Keep parentDir & githubUsername synced when opening dialog
   useEffect(() => {
@@ -189,6 +323,12 @@ export function NewProjectDialog() {
       setFrameworkId(availableFrameworks[0]?.id ?? 'nextjs');
     }
   }, [availableFrameworks, frameworkId]);
+
+  useEffect(() => {
+    if (fwCategory !== 'all' && !frameworkCategories.some((c) => c.category === fwCategory)) {
+      setFwCategory('all');
+    }
+  }, [fwCategory, frameworkCategories]);
 
   useEffect(() => {
     if (!availableDatabases.some((d) => d.id === database)) {
@@ -223,7 +363,7 @@ export function NewProjectDialog() {
   // Fetch live package versions for visible frameworks
   const loadLiveMetaForVisible = useCallback(
     async (force = false) => {
-      const ids = availableFrameworks.map((f) => f.id);
+      const ids = baseFrameworkPool.map((f) => f.id);
       if (ids.length === 0) return;
       setLoadingMeta(true);
       try {
@@ -235,7 +375,7 @@ export function NewProjectDialog() {
         setLoadingMeta(false);
       }
     },
-    [availableFrameworks]
+    [baseFrameworkPool]
   );
 
   useEffect(() => {
@@ -244,7 +384,49 @@ export function NewProjectDialog() {
     }
   }, [open, modeTab, loadLiveMetaForVisible]);
 
-  // Load user's GitHub templates when opening Tab 2
+  // Fetch live add-on versions & runtime LTS releases on dialog open
+  useEffect(() => {
+    if (!open || modeTab !== 0) return;
+    let cancelled = false;
+    void window.nexus
+      .fetchLiveAddonVersions(false)
+      .then((versions) => {
+        if (!cancelled) setAddonVersions(versions);
+      })
+      .catch(() => {});
+    void window.nexus
+      .fetchRuntimeReleases(false)
+      .then((releases) => {
+        if (!cancelled) setRuntimeReleases(releases);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, modeTab]);
+
+  // Fetch published versions when user picks "Fixar versão específica"
+  useEffect(() => {
+    if (!open || versionMode !== 'pinned') return;
+    let cancelled = false;
+    setLoadingVersions(true);
+    void window.nexus
+      .fetchPackageVersions(frameworkId, false)
+      .then((opts) => {
+        if (!cancelled) setPackageVersions(opts);
+      })
+      .catch(() => {
+        if (!cancelled) setPackageVersions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingVersions(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, versionMode, frameworkId]);
+
+  // Load user's GitHub templates when opening Tab 1
   const loadUserTemplates = useCallback(
     async (force = false) => {
       setLoadingUserTemplates(true);
@@ -255,6 +437,7 @@ export function NewProjectDialog() {
           forceRefresh: force
         });
         setUserTemplates(repos);
+        setUserPage(1);
         if (repos.length > 0 && !selectedUserTemplate) {
           setSelectedUserTemplate(repos[0]);
         }
@@ -277,25 +460,45 @@ export function NewProjectDialog() {
     async (queryToRun: string, force = false) => {
       setLoadingPublicTemplates(true);
       setPublicTemplatesError(null);
+      setPublicPage(1);
       try {
-        const repos = await window.nexus.searchPublicGitHubTemplates(queryToRun, {
-          forceRefresh: force
-        });
-        setPublicTemplates(repos);
+        if (publicSource === 'npm') {
+          const pkgs = await window.nexus.searchNpmStarters(queryToRun, force);
+          setNpmStarters(pkgs);
+        } else {
+          const repos = await window.nexus.searchPublicGitHubTemplates(queryToRun, {
+            forceRefresh: force,
+            sort: publicSortBy
+          });
+          setPublicTemplates(repos);
+        }
       } catch (err) {
         setPublicTemplatesError(err instanceof Error ? err.message : String(err));
       } finally {
         setLoadingPublicTemplates(false);
       }
     },
-    []
+    [publicSource, publicSortBy]
   );
 
   useEffect(() => {
-    if (open && modeTab === 2 && publicTemplates.length === 0 && !loadingPublicTemplates) {
-      void runPublicSearch(publicQuery, false);
+    if (open && modeTab === 2) {
+      if (publicSource === 'github' && publicTemplates.length === 0 && !loadingPublicTemplates) {
+        void runPublicSearch(publicQuery, false);
+      } else if (publicSource === 'npm' && npmStarters.length === 0 && !loadingPublicTemplates) {
+        void runPublicSearch(publicQuery, false);
+      }
     }
-  }, [open, modeTab, publicTemplates.length, loadingPublicTemplates, publicQuery, runPublicSearch]);
+  }, [
+    open,
+    modeTab,
+    publicSource,
+    publicTemplates.length,
+    npmStarters.length,
+    loadingPublicTemplates,
+    publicQuery,
+    runPublicSearch
+  ]);
 
   // Listen to creation progress events
   useEffect(() => {
@@ -442,6 +645,19 @@ export function NewProjectDialog() {
     setIncludeCi(Boolean(s.includeCi));
   };
 
+  const handleSelectFramework = (fw: FrameworkCatalogItem): void => {
+    if (fwShowAllEcosystems) {
+      if (!fw.platforms.includes(platform)) {
+        setPlatform(fw.platforms[0]);
+      }
+      if (!fw.languages.includes(language)) {
+        setLanguage(fw.languages[0]);
+      }
+    }
+    setFrameworkId(fw.id);
+    setPinnedVersion('');
+  };
+
   const handleSearchTemplatesForStack = (): void => {
     const query = buildGithubTemplateSearchQuery({
       platform,
@@ -452,6 +668,7 @@ export function NewProjectDialog() {
       styling,
       auth
     });
+    setPublicSource('github');
     setPublicQuery(query);
     setModeTab(2);
     void runPublicSearch(query, false);
@@ -493,63 +710,205 @@ export function NewProjectDialog() {
     }
   };
 
+  const handleSelectNpmStarter = (pkg: NpmStarterPackageDTO): void => {
+    if (!pkg.cloneUrl || !pkg.fullName) return;
+    setSelectedPublicTemplate({
+      id: Math.abs(pkg.name.split('').reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 7)),
+      name: pkg.name,
+      fullName: pkg.fullName,
+      owner: pkg.fullName.split('/')[0],
+      description: pkg.description,
+      htmlUrl: pkg.repositoryUrl ?? pkg.npmUrl,
+      cloneUrl: pkg.cloneUrl,
+      defaultBranch: 'main',
+      language: 'TypeScript',
+      stars: pkg.monthlyDownloadsScore,
+      topics: pkg.keywords.slice(0, 5),
+      updatedAt: pkg.updatedAt,
+      isTemplate: false,
+      isDetectedTemplate: true,
+      isPrivate: false
+    });
+  };
+
+  const renderRichMenuItem = (
+    id: string,
+    label: string,
+    description: string,
+    versionBadge?: string
+  ) => (
+    <MenuItem key={id} value={id} aria-label={label}>
+      <Box sx={{ width: '100%', py: 0.25 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+          <Typography variant="body2" fontWeight={600}>
+            {label}
+          </Typography>
+          {versionBadge && (
+            <Chip size="small" label={`v${versionBadge}`} variant="outlined" sx={{ height: 18, fontSize: '0.68rem' }} />
+          )}
+        </Box>
+        <Typography variant="caption" color="text.secondary" display="block" noWrap>
+          {description}
+        </Typography>
+      </Box>
+    </MenuItem>
+  );
+
   const renderTemplateCard = (
     repo: GitHubTemplateDTO,
     selected: boolean,
-    onSelect: () => void
-  ) => (
-    <Card
-      key={repo.id}
-      variant="outlined"
-      sx={{
-        borderColor: selected ? 'primary.main' : 'divider',
-        bgcolor: selected ? 'action.selected' : 'background.paper'
-      }}
-    >
-      <CardActionArea onClick={onSelect} sx={{ p: 1.5 }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1 }}>
-          <Box sx={{ minWidth: 0 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-              <Typography variant="subtitle2" fontWeight={700} noWrap>
+    onSelect: () => void,
+    compact: boolean
+  ) => {
+    const updatedLabel = formatRelativeDatePtBr(repo.updatedAt);
+
+    if (compact) {
+      return (
+        <Paper
+          key={repo.id}
+          variant="outlined"
+          sx={{
+            borderColor: selected ? 'primary.main' : 'divider',
+            bgcolor: selected ? 'action.selected' : 'background.paper'
+          }}
+        >
+          <CardActionArea onClick={onSelect} sx={{ px: 1.5, py: 0.9 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, flex: 1 }}>
+                <Typography variant="body2" fontWeight={700} noWrap>
+                  {repo.fullName}
+                </Typography>
+                {repo.isTemplate && (
+                  <Chip size="small" color="success" label="Template" sx={{ height: 18, fontSize: '0.68rem' }} />
+                )}
+                {repo.description && (
+                  <Typography variant="caption" color="text.secondary" noWrap sx={{ flex: 1 }}>
+                    — {repo.description}
+                  </Typography>
+                )}
+              </Box>
+              <Stack direction="row" spacing={0.5} alignItems="center" flexShrink={0}>
+                {repo.language && (
+                  <Chip size="small" label={repo.language} variant="outlined" sx={{ height: 20, fontSize: '0.7rem' }} />
+                )}
+                {repo.stars > 0 && (
+                  <Chip
+                    size="small"
+                    icon={<StarIcon sx={{ fontSize: 13 }} />}
+                    label={repo.stars.toLocaleString('pt-BR')}
+                    variant="outlined"
+                    sx={{ height: 20, fontSize: '0.7rem' }}
+                  />
+                )}
+                {updatedLabel && (
+                  <Typography variant="caption" color="text.secondary">
+                    {updatedLabel}
+                  </Typography>
+                )}
+                <Tooltip title="Abrir no GitHub">
+                  <IconButton
+                    size="small"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void window.nexus.openExternalUrl(repo.htmlUrl);
+                    }}
+                  >
+                    <OpenInNewIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </Stack>
+            </Box>
+          </CardActionArea>
+        </Paper>
+      );
+    }
+
+    return (
+      <Card
+        key={repo.id}
+        variant="outlined"
+        sx={{
+          borderColor: selected ? 'primary.main' : 'divider',
+          bgcolor: selected ? 'action.selected' : 'background.paper',
+          height: '100%'
+        }}
+      >
+        <CardActionArea onClick={onSelect} sx={{ p: 1.25, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'space-between' }}>
+          <Box>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1 }}>
+              <Typography variant="subtitle2" fontWeight={700} noWrap sx={{ minWidth: 0, flex: 1 }}>
                 {repo.fullName}
               </Typography>
-              {repo.isTemplate ? (
-                <Chip size="small" color="success" label="Template oficial" />
-              ) : repo.isDetectedTemplate ? (
-                <Chip size="small" color="primary" variant="outlined" label="Template detectado" />
-              ) : null}
-              {repo.isPrivate && <Chip size="small" variant="outlined" label="Privado" />}
+              <Stack direction="row" spacing={0.5} alignItems="center" flexShrink={0}>
+                {repo.stars > 0 && (
+                  <Chip
+                    size="small"
+                    icon={<StarIcon sx={{ fontSize: 13 }} />}
+                    label={repo.stars.toLocaleString('pt-BR')}
+                    variant="outlined"
+                    sx={{ height: 20, fontSize: '0.7rem' }}
+                  />
+                )}
+                <Tooltip title="Abrir no GitHub">
+                  <IconButton
+                    size="small"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void window.nexus.openExternalUrl(repo.htmlUrl);
+                    }}
+                  >
+                    <OpenInNewIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </Stack>
             </Box>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{
+                mt: 0.5,
+                display: '-webkit-box',
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: 'vertical',
+                overflow: 'hidden',
+                minHeight: '2.4em'
+              }}
+            >
               {repo.description || 'Sem descrição'}
             </Typography>
           </Box>
-          <Stack direction="row" spacing={1} alignItems="center" flexShrink={0}>
-            {repo.language && <Chip size="small" label={repo.language} variant="outlined" />}
-            {repo.stars > 0 && (
-              <Chip
-                size="small"
-                icon={<StarIcon fontSize="small" />}
-                label={repo.stars.toLocaleString('pt-BR')}
-                variant="outlined"
-              />
+
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, mt: 1, flexWrap: 'wrap' }}>
+            <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+              {repo.isTemplate ? (
+                <Chip size="small" color="success" label="Template oficial" sx={{ height: 20, fontSize: '0.68rem' }} />
+              ) : repo.isDetectedTemplate ? (
+                <Chip size="small" color="primary" variant="outlined" label="Template detectado" sx={{ height: 20, fontSize: '0.68rem' }} />
+              ) : null}
+              {repo.isPrivate && (
+                <Chip size="small" variant="outlined" label="Privado" sx={{ height: 20, fontSize: '0.68rem' }} />
+              )}
+              {repo.language && (
+                <Chip size="small" variant="outlined" label={repo.language} sx={{ height: 20, fontSize: '0.68rem' }} />
+              )}
+              {repo.topics.slice(0, 2).map((t) => (
+                <Chip key={t} size="small" label={`#${t}`} sx={{ height: 20, fontSize: '0.68rem' }} />
+              ))}
+            </Stack>
+            {updatedLabel && (
+              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
+                {updatedLabel}
+              </Typography>
             )}
-            <Tooltip title="Abrir no GitHub">
-              <IconButton
-                size="small"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void window.nexus.openExternalUrl(repo.htmlUrl);
-                }}
-              >
-                <OpenInNewIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          </Stack>
-        </Box>
-      </CardActionArea>
-    </Card>
-  );
+          </Box>
+        </CardActionArea>
+      </Card>
+    );
+  };
+
+  const activeRuntimeInfo = runtimeReleases[language];
+  const runtimeLabel = LANGUAGE_RUNTIME_PRODUCTS[language]?.label ?? language;
 
   return (
     <Dialog
@@ -558,10 +917,10 @@ export function NewProjectDialog() {
         if (!creating) setOpen(false);
       }}
       fullWidth
-      maxWidth="md"
+      maxWidth="lg"
     >
       <DialogTitle sx={{ pb: 1 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <AddIcon color="primary" />
             <Typography variant="h6" fontWeight={700}>
@@ -577,14 +936,14 @@ export function NewProjectDialog() {
       </DialogTitle>
 
       <DialogContent dividers>
-        <Stack spacing={2.5}>
+        <Stack spacing={2}>
           {modeTab === 0 && (
             <>
               <Box>
-                <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ mb: 1, display: 'block' }}>
+                <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ mb: 0.75, display: 'block' }}>
                   PRESETS RÁPIDOS (1 CLIQUE)
                 </Typography>
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                <Stack direction="row" spacing={1} sx={{ overflowX: 'auto', pb: 0.5 }}>
                   {STACK_PRESETS.map((preset) => (
                     <Tooltip key={preset.id} title={preset.description}>
                       <Chip
@@ -598,89 +957,212 @@ export function NewProjectDialog() {
                         }
                         color="secondary"
                         onClick={() => handleApplyPreset(preset)}
+                        sx={{ flexShrink: 0 }}
                       />
                     </Tooltip>
                   ))}
                 </Stack>
               </Box>
 
-              <Box>
-                <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ mb: 1, display: 'block' }}>
-                  1. PLATAFORMA
-                </Typography>
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                  {PLATFORM_OPTIONS.map((opt) => (
-                    <Chip
-                      key={opt.id}
-                      label={opt.label}
-                      color={platform === opt.id ? 'primary' : 'default'}
-                      variant={platform === opt.id ? 'filled' : 'outlined'}
-                      onClick={() => setPlatform(opt.id)}
-                    />
-                  ))}
-                </Stack>
-              </Box>
-
-              <Box>
-                <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ mb: 1, display: 'block' }}>
-                  2. LINGUAGEM DISPONÍVEL
-                </Typography>
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                  {availableLanguages.map((opt) => (
-                    <Chip
-                      key={opt.id}
-                      label={opt.label}
-                      color={language === opt.id ? 'primary' : 'default'}
-                      variant={language === opt.id ? 'filled' : 'outlined'}
-                      onClick={() => setLanguage(opt.id)}
-                    />
-                  ))}
-                </Stack>
-              </Box>
-
-              <Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                  <Typography variant="caption" fontWeight={700} color="text.secondary">
-                    3. FRAMEWORK / RUNTIME (VERSÃO ATUALIZADA VIA API)
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+                  gap: 1.5
+                }}
+              >
+                <Box>
+                  <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ mb: 0.75, display: 'block' }}>
+                    1. PLATAFORMA
                   </Typography>
-                  <Button
-                    size="small"
-                    startIcon={loadingMeta ? <CircularProgress size={14} /> : <RefreshIcon />}
-                    onClick={() => void loadLiveMetaForVisible(true)}
-                    disabled={loadingMeta}
-                  >
-                    Atualizar versões
-                  </Button>
+                  <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                    {PLATFORM_OPTIONS.map((opt) => (
+                      <Chip
+                        key={opt.id}
+                        size="small"
+                        label={opt.label}
+                        color={platform === opt.id ? 'primary' : 'default'}
+                        variant={platform === opt.id ? 'filled' : 'outlined'}
+                        onClick={() => setPlatform(opt.id)}
+                      />
+                    ))}
+                  </Stack>
                 </Box>
-                <Box
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-                    gap: 1.25
-                  }}
-                >
-                  {availableFrameworks.map((fw) => {
-                    const meta = liveMeta[fw.id];
-                    const downloadsLabel = formatDownloads(meta?.monthlyDownloads ?? null);
-                    const isSelected = frameworkId === fw.id;
-                    return (
-                      <Card
-                        key={fw.id}
+
+                <Box>
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
+                    <Typography variant="caption" fontWeight={700} color="text.secondary">
+                      2. LINGUAGEM DISPONÍVEL
+                    </Typography>
+                    {activeRuntimeInfo && (
+                      <Chip
+                        size="small"
                         variant="outlined"
-                        sx={{
-                          borderColor: isSelected ? 'primary.main' : 'divider',
-                          bgcolor: isSelected ? 'action.selected' : 'background.paper'
-                        }}
-                      >
-                        <CardActionArea onClick={() => setFrameworkId(fw.id)} sx={{ height: '100%' }}>
-                          <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                        color={activeRuntimeInfo.source === 'live' ? 'success' : 'default'}
+                        label={
+                          activeRuntimeInfo.ltsVersion
+                            ? `${runtimeLabel} LTS v${activeRuntimeInfo.ltsVersion}`
+                            : `${runtimeLabel} v${activeRuntimeInfo.latestVersion}`
+                        }
+                        sx={{ height: 20, fontSize: '0.68rem' }}
+                      />
+                    )}
+                  </Box>
+                  <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                    {availableLanguages.map((opt) => (
+                      <Chip
+                        key={opt.id}
+                        size="small"
+                        label={opt.label}
+                        color={language === opt.id ? 'primary' : 'default'}
+                        variant={language === opt.id ? 'filled' : 'outlined'}
+                        onClick={() => setLanguage(opt.id)}
+                      />
+                    ))}
+                  </Stack>
+                </Box>
+              </Box>
+
+              <Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 1 }}>
+                  <Typography variant="caption" fontWeight={700} color="text.secondary">
+                    3. FRAMEWORK / RUNTIME ({displayedFrameworks.length} de {baseFrameworkPool.length})
+                  </Typography>
+
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Chip
+                      size="small"
+                      label="Todos os ecossistemas"
+                      color={fwShowAllEcosystems ? 'primary' : 'default'}
+                      variant={fwShowAllEcosystems ? 'filled' : 'outlined'}
+                      onClick={() => setFwShowAllEcosystems((v) => !v)}
+                    />
+                    <ToggleButtonGroup
+                      size="small"
+                      exclusive
+                      value={fwViewMode}
+                      onChange={(_e, next: 'grid' | 'compact' | null) => next && setFwViewMode(next)}
+                    >
+                      <ToggleButton value="grid" aria-label="Grade de frameworks">
+                        <GridViewIcon fontSize="small" />
+                      </ToggleButton>
+                      <ToggleButton value="compact" aria-label="Lista compacta de frameworks">
+                        <ViewListIcon fontSize="small" />
+                      </ToggleButton>
+                    </ToggleButtonGroup>
+                    <Button
+                      size="small"
+                      startIcon={loadingMeta ? <CircularProgress size={14} /> : <RefreshIcon />}
+                      onClick={() => void loadLiveMetaForVisible(true)}
+                      disabled={loadingMeta}
+                    >
+                      Atualizar versões
+                    </Button>
+                  </Stack>
+                </Box>
+
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
+                  <TextField
+                    size="small"
+                    placeholder="Filtrar frameworks por nome, pacote ou recurso..."
+                    value={fwSearch}
+                    onChange={(e) => setFwSearch(e.target.value)}
+                    sx={{ minWidth: 250, flex: 1 }}
+                    slotProps={{
+                      input: {
+                        startAdornment: (
+                          <InputAdornment position="start">
+                            <SearchIcon fontSize="small" color="action" />
+                          </InputAdornment>
+                        ),
+                        endAdornment: fwSearch ? (
+                          <InputAdornment position="end">
+                            <IconButton size="small" onClick={() => setFwSearch('')}>
+                              <ClearIcon fontSize="small" />
+                            </IconButton>
+                          </InputAdornment>
+                        ) : undefined
+                      }
+                    }}
+                  />
+                  <Stack direction="row" spacing={0.5}>
+                    {(
+                      [
+                        ['popularity', 'Populares'],
+                        ['downloads', 'Downloads'],
+                        ['name', 'A–Z']
+                      ] as const
+                    ).map(([id, label]) => (
+                      <Chip
+                        key={id}
+                        size="small"
+                        label={label}
+                        color={fwSortBy === id ? 'primary' : 'default'}
+                        variant={fwSortBy === id ? 'filled' : 'outlined'}
+                        onClick={() => setFwSortBy(id)}
+                      />
+                    ))}
+                  </Stack>
+                </Stack>
+
+                {frameworkCategories.length > 1 && (
+                  <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
+                    <Chip
+                      size="small"
+                      label={`Todas (${baseFrameworkPool.length})`}
+                      color={fwCategory === 'all' ? 'primary' : 'default'}
+                      variant={fwCategory === 'all' ? 'filled' : 'outlined'}
+                      onClick={() => setFwCategory('all')}
+                    />
+                    {frameworkCategories.map((c) => (
+                      <Chip
+                        key={c.category}
+                        size="small"
+                        label={`${c.category} (${c.count})`}
+                        color={fwCategory === c.category ? 'primary' : 'default'}
+                        variant={fwCategory === c.category ? 'filled' : 'outlined'}
+                        onClick={() => setFwCategory(c.category)}
+                      />
+                    ))}
+                  </Stack>
+                )}
+
+                {displayedFrameworks.length === 0 ? (
+                  <Alert severity="info">
+                    Nenhum framework encontrado para o filtro atual. Limpe a busca ou ative{' '}
+                    <strong>Todos os ecossistemas</strong>.
+                  </Alert>
+                ) : fwViewMode === 'compact' ? (
+                  <Stack spacing={0.75} sx={{ maxHeight: 270, overflowY: 'auto', pr: 0.5 }}>
+                    {displayedFrameworks.map((fw) => {
+                      const meta = liveMeta[fw.id];
+                      const downloadsLabel = formatDownloads(meta?.monthlyDownloads ?? null);
+                      const isSelected = frameworkId === fw.id;
+                      return (
+                        <Paper
+                          key={fw.id}
+                          variant="outlined"
+                          sx={{
+                            borderColor: isSelected ? 'primary.main' : 'divider',
+                            bgcolor: isSelected ? 'action.selected' : 'background.paper'
+                          }}
+                        >
+                          <CardActionArea onClick={() => handleSelectFramework(fw)} sx={{ px: 1.5, py: 0.85 }}>
                             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                              <Typography variant="subtitle2" fontWeight={700}>
-                                {fw.name}
-                              </Typography>
-                              <Stack direction="row" spacing={0.5} alignItems="center">
-                                {fw.recommended && (
-                                  <Chip size="small" color="success" variant="outlined" label="Popular" />
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, flex: 1 }}>
+                                <Typography variant="body2" fontWeight={700} noWrap>
+                                  {fw.name}
+                                </Typography>
+                                <Chip size="small" label={fw.category} variant="outlined" sx={{ height: 18, fontSize: '0.68rem' }} />
+                                <Typography variant="caption" color="text.secondary" noWrap sx={{ flex: 1 }}>
+                                  {fw.tagline}
+                                </Typography>
+                              </Box>
+                              <Stack direction="row" spacing={0.5} alignItems="center" flexShrink={0}>
+                                {downloadsLabel && (
+                                  <Typography variant="caption" color="primary.main">
+                                    {downloadsLabel}
+                                  </Typography>
                                 )}
                                 {meta?.latestVersion && (
                                   <Chip
@@ -688,24 +1170,108 @@ export function NewProjectDialog() {
                                     color="primary"
                                     variant="outlined"
                                     label={`v${meta.latestVersion}`}
+                                    sx={{ height: 20, fontSize: '0.68rem' }}
                                   />
                                 )}
                               </Stack>
                             </Box>
-                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                              {fw.tagline}
-                            </Typography>
-                            {downloadsLabel && (
-                              <Typography variant="caption" color="primary.main" display="block" sx={{ mt: 0.5 }}>
-                                {downloadsLabel} ({fw.registrySource.provider})
+                          </CardActionArea>
+                        </Paper>
+                      );
+                    })}
+                  </Stack>
+                ) : (
+                  <Box
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: '1fr 1fr 1fr' },
+                      gap: 1,
+                      maxHeight: 270,
+                      overflowY: 'auto',
+                      pr: 0.5
+                    }}
+                  >
+                    {displayedFrameworks.map((fw) => {
+                      const meta = liveMeta[fw.id];
+                      const downloadsLabel = formatDownloads(meta?.monthlyDownloads ?? null);
+                      const isSelected = frameworkId === fw.id;
+                      return (
+                        <Card
+                          key={fw.id}
+                          variant="outlined"
+                          sx={{
+                            borderColor: isSelected ? 'primary.main' : 'divider',
+                            bgcolor: isSelected ? 'action.selected' : 'background.paper'
+                          }}
+                        >
+                          <CardActionArea onClick={() => handleSelectFramework(fw)} sx={{ height: '100%' }}>
+                            <CardContent sx={{ p: 1.25, '&:last-child': { pb: 1.25 } }}>
+                              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.75 }}>
+                                <Typography variant="subtitle2" fontWeight={700} noWrap>
+                                  {fw.name}
+                                </Typography>
+                                <Stack direction="row" spacing={0.5} alignItems="center" flexShrink={0}>
+                                  {fw.recommended && (
+                                    <Chip size="small" color="success" variant="outlined" label="Popular" sx={{ height: 18, fontSize: '0.66rem' }} />
+                                  )}
+                                  {meta?.latestVersion && (
+                                    <Chip
+                                      size="small"
+                                      color="primary"
+                                      variant="outlined"
+                                      label={`v${meta.latestVersion}`}
+                                      sx={{ height: 18, fontSize: '0.66rem' }}
+                                    />
+                                  )}
+                                </Stack>
+                              </Box>
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                sx={{
+                                  mt: 0.5,
+                                  display: '-webkit-box',
+                                  WebkitLineClamp: 2,
+                                  WebkitBoxOrient: 'vertical',
+                                  overflow: 'hidden',
+                                  minHeight: '2.4em'
+                                }}
+                              >
+                                {fw.tagline}
                               </Typography>
-                            )}
-                          </CardContent>
-                        </CardActionArea>
-                      </Card>
-                    );
-                  })}
-                </Box>
+                              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0.5, gap: 0.5 }}>
+                                <Typography variant="caption" color="text.secondary" noWrap>
+                                  {fw.category}
+                                </Typography>
+                                <Stack direction="row" spacing={0.5} alignItems="center">
+                                  {downloadsLabel && (
+                                    <Typography variant="caption" color="primary.main" noWrap>
+                                      {downloadsLabel}
+                                    </Typography>
+                                  )}
+                                  {meta?.homepage && (
+                                    <Tooltip title="Site oficial">
+                                      <IconButton
+                                        size="small"
+                                        sx={{ p: 0.25 }}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          void window.nexus.openExternalUrl(meta.homepage!);
+                                        }}
+                                      >
+                                        <OpenInNewIcon sx={{ fontSize: 13 }} />
+                                      </IconButton>
+                                    </Tooltip>
+                                  )}
+                                </Stack>
+                              </Box>
+                            </CardContent>
+                          </CardActionArea>
+                        </Card>
+                      );
+                    })}
+                  </Box>
+                )}
               </Box>
 
               <Box>
@@ -715,7 +1281,7 @@ export function NewProjectDialog() {
                 <Box
                   sx={{
                     display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr' },
+                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr', md: '1fr 1fr 1fr 1fr' },
                     gap: 1.5
                   }}
                 >
@@ -724,28 +1290,34 @@ export function NewProjectDialog() {
                     <Select
                       label="Banco de Dados"
                       value={database}
+                      renderValue={(val) =>
+                        availableDatabases.find((d) => d.id === val)?.label ?? val
+                      }
+                      MenuProps={SELECT_MENU_PROPS}
                       onChange={(e) => setDatabase(e.target.value as DatabaseOptionId)}
                     >
-                      {availableDatabases.map((db) => (
-                        <MenuItem key={db.id} value={db.id}>
-                          {db.label}
-                        </MenuItem>
-                      ))}
+                      {availableDatabases.map((db) =>
+                        renderRichMenuItem(db.id, db.label, DB_DESC[db.id] ?? '')
+                      )}
                     </Select>
                   </FormControl>
 
-                  <FormControl size="small" fullWidth disabled={availableOrms.length <= 1 && availableOrms[0]?.id === 'none'}>
+                  <FormControl
+                    size="small"
+                    fullWidth
+                    disabled={availableOrms.length <= 1 && availableOrms[0]?.id === 'none'}
+                  >
                     <InputLabel>ORM / Driver</InputLabel>
                     <Select
                       label="ORM / Driver"
                       value={orm}
+                      renderValue={(val) => availableOrms.find((o) => o.id === val)?.label ?? val}
+                      MenuProps={SELECT_MENU_PROPS}
                       onChange={(e) => setOrm(e.target.value as OrmOptionId)}
                     >
-                      {availableOrms.map((o) => (
-                        <MenuItem key={o.id} value={o.id}>
-                          {o.label}
-                        </MenuItem>
-                      ))}
+                      {availableOrms.map((o) =>
+                        renderRichMenuItem(o.id, o.label, ORM_DESC[o.id] ?? '', addonVersions[o.id])
+                      )}
                     </Select>
                   </FormControl>
 
@@ -754,13 +1326,20 @@ export function NewProjectDialog() {
                     <Select
                       label="Estilização / UI"
                       value={styling}
+                      renderValue={(val) =>
+                        availableStyling.find((s) => s.id === val)?.label ?? val
+                      }
+                      MenuProps={SELECT_MENU_PROPS}
                       onChange={(e) => setStyling(e.target.value as StylingOptionId)}
                     >
-                      {availableStyling.map((s) => (
-                        <MenuItem key={s.id} value={s.id}>
-                          {s.label}
-                        </MenuItem>
-                      ))}
+                      {availableStyling.map((s) =>
+                        renderRichMenuItem(
+                          s.id,
+                          s.label,
+                          STYLING_DESC[s.id] ?? '',
+                          addonVersions[s.id]
+                        )
+                      )}
                     </Select>
                   </FormControl>
 
@@ -769,13 +1348,13 @@ export function NewProjectDialog() {
                     <Select
                       label="Autenticação"
                       value={auth}
+                      renderValue={(val) => availableAuth.find((a) => a.id === val)?.label ?? val}
+                      MenuProps={SELECT_MENU_PROPS}
                       onChange={(e) => setAuth(e.target.value as AuthOptionId)}
                     >
-                      {availableAuth.map((a) => (
-                        <MenuItem key={a.id} value={a.id}>
-                          {a.label}
-                        </MenuItem>
-                      ))}
+                      {availableAuth.map((a) =>
+                        renderRichMenuItem(a.id, a.label, AUTH_DESC[a.id] ?? '', addonVersions[a.id])
+                      )}
                     </Select>
                   </FormControl>
 
@@ -791,7 +1370,7 @@ export function NewProjectDialog() {
                       onChange={(e) => setPackageManager(e.target.value as PackageManager)}
                     >
                       {(selectedFramework?.supportedPackageManagers ?? ['npm']).map((pm) => (
-                        <MenuItem key={pm} value={pm}>
+                        <MenuItem key={pm} value={pm} aria-label={pm}>
                           {pm}
                         </MenuItem>
                       ))}
@@ -805,44 +1384,32 @@ export function NewProjectDialog() {
                       value={versionMode}
                       onChange={(e) => setVersionMode(e.target.value as ProjectVersionMode)}
                     >
-                      <MenuItem value="latest">Última versão (latest)</MenuItem>
-                      <MenuItem value="pinned">Fixar versão específica</MenuItem>
+                      <MenuItem value="latest" aria-label="Última versão (latest)">
+                        Última versão (latest)
+                      </MenuItem>
+                      <MenuItem value="pinned" aria-label="Fixar versão específica">
+                        Fixar versão específica
+                      </MenuItem>
                     </Select>
                   </FormControl>
-                </Box>
 
-                {versionMode === 'pinned' && (
-                  <TextField
-                    size="small"
-                    sx={{ mt: 1.5 }}
-                    fullWidth
-                    label="Versão fixada (opcional — padrão usa a versão mais recente consultada)"
-                    placeholder={liveMeta[frameworkId]?.latestVersion ?? 'Ex: 15.1.0'}
-                    value={pinnedVersion}
-                    onChange={(e) => setPinnedVersion(e.target.value)}
-                  />
-                )}
-
-                <Box
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1.4fr' },
-                    gap: 1.5,
-                    mt: 1.5
-                  }}
-                >
                   <FormControl size="small" fullWidth>
                     <InputLabel>Linter / Formatter</InputLabel>
                     <Select
                       label="Linter / Formatter"
                       value={linter}
+                      renderValue={(val) => LINTER_OPTIONS.find((l) => l.id === val)?.label ?? val}
+                      MenuProps={SELECT_MENU_PROPS}
                       onChange={(e) => setLinter(e.target.value as LinterOptionId)}
                     >
-                      {LINTER_OPTIONS.map((l) => (
-                        <MenuItem key={l.id} value={l.id}>
-                          {l.label}
-                        </MenuItem>
-                      ))}
+                      {LINTER_OPTIONS.map((l) =>
+                        renderRichMenuItem(
+                          l.id,
+                          l.label,
+                          LINTER_DESC[l.id] ?? '',
+                          addonVersions[l.id]
+                        )
+                      )}
                     </Select>
                   </FormControl>
 
@@ -851,25 +1418,56 @@ export function NewProjectDialog() {
                     <Select
                       label="Licença"
                       value={license}
+                      renderValue={(val) => LICENSE_OPTIONS.find((l) => l.id === val)?.label ?? val}
+                      MenuProps={SELECT_MENU_PROPS}
                       onChange={(e) => setLicense(e.target.value as LicenseOptionId)}
                     >
-                      {LICENSE_OPTIONS.map((lic) => (
-                        <MenuItem key={lic.id} value={lic.id}>
-                          {lic.label}
-                        </MenuItem>
-                      ))}
+                      {LICENSE_OPTIONS.map((lic) =>
+                        renderRichMenuItem(lic.id, lic.label, LICENSE_DESC[lic.id] ?? '')
+                      )}
                     </Select>
                   </FormControl>
-
-                  <TextField
-                    size="small"
-                    fullWidth
-                    label="Descrição (opcional)"
-                    placeholder="Ex: API REST com Prisma e SQLite"
-                    value={projectDescription}
-                    onChange={(e) => setProjectDescription(e.target.value)}
-                  />
                 </Box>
+
+                {versionMode === 'pinned' && (
+                  <Autocomplete
+                    freeSolo
+                    size="small"
+                    sx={{ mt: 1.5 }}
+                    loading={loadingVersions}
+                    options={packageVersions}
+                    getOptionLabel={(opt) => (typeof opt === 'string' ? opt : opt.version)}
+                    inputValue={pinnedVersion}
+                    onInputChange={(_e, newVal) => setPinnedVersion(newVal)}
+                    renderOption={(props, opt) => (
+                      <Box component="li" {...props} key={opt.version} sx={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+                        <Typography variant="body2" fontFamily="monospace">
+                          {opt.version}
+                        </Typography>
+                        {opt.tag && (
+                          <Chip size="small" label={opt.tag} color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.68rem' }} />
+                        )}
+                      </Box>
+                    )}
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        label="Versão fixada (selecione da lista ao vivo ou digite)"
+                        placeholder={liveMeta[frameworkId]?.latestVersion ?? 'Ex: 15.1.0'}
+                      />
+                    )}
+                  />
+                )}
+
+                <TextField
+                  size="small"
+                  fullWidth
+                  sx={{ mt: 1.5 }}
+                  label="Descrição (opcional)"
+                  placeholder="Ex: API REST com Prisma e SQLite"
+                  value={projectDescription}
+                  onChange={(e) => setProjectDescription(e.target.value)}
+                />
 
                 <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" sx={{ mt: 1 }}>
                   <FormControlLabel
@@ -917,14 +1515,14 @@ export function NewProjectDialog() {
           )}
 
           {modeTab === 1 && (
-            <Stack spacing={2}>
+            <Stack spacing={1.5}>
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                 <TextField
                   size="small"
                   label="Usuário do GitHub"
                   value={userSearchName}
                   onChange={(e) => setUserSearchName(e.target.value)}
-                  sx={{ minWidth: 220 }}
+                  sx={{ minWidth: 200 }}
                 />
                 <Button
                   variant="outlined"
@@ -944,7 +1542,100 @@ export function NewProjectDialog() {
                   }
                   label="Mostrar todos os repositórios"
                 />
+                <Box sx={{ flexGrow: 1 }} />
+                <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                  Exibindo {pagedUserTemplates.visibleItems.length} de {filteredUserTemplates.length}
+                </Typography>
+                <ToggleButtonGroup
+                  size="small"
+                  exclusive
+                  value={userViewMode}
+                  onChange={(_e, next: 'grid' | 'compact' | null) => next && setUserViewMode(next)}
+                >
+                  <ToggleButton value="grid" aria-label="Grade de repositórios">
+                    <GridViewIcon fontSize="small" />
+                  </ToggleButton>
+                  <ToggleButton value="compact" aria-label="Lista compacta de repositórios">
+                    <ViewListIcon fontSize="small" />
+                  </ToggleButton>
+                </ToggleButtonGroup>
               </Stack>
+
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                <TextField
+                  size="small"
+                  placeholder="Filtrar repositórios por nome, descrição ou tópico..."
+                  value={userFilterText}
+                  onChange={(e) => {
+                    setUserFilterText(e.target.value);
+                    setUserPage(1);
+                  }}
+                  sx={{ minWidth: 240, flex: 1 }}
+                  slotProps={{
+                    input: {
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchIcon fontSize="small" color="action" />
+                        </InputAdornment>
+                      ),
+                      endAdornment: userFilterText ? (
+                        <InputAdornment position="end">
+                          <IconButton size="small" onClick={() => setUserFilterText('')}>
+                            <ClearIcon fontSize="small" />
+                          </IconButton>
+                        </InputAdornment>
+                      ) : undefined
+                    }
+                  }}
+                />
+                <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+                  {(
+                    [
+                      ['smart', 'Templates'],
+                      ['updated', 'Recentes'],
+                      ['stars', 'Estrelas'],
+                      ['name', 'A–Z']
+                    ] as const
+                  ).map(([id, label]) => (
+                    <Chip
+                      key={id}
+                      size="small"
+                      label={label}
+                      color={userSortBy === id ? 'primary' : 'default'}
+                      variant={userSortBy === id ? 'filled' : 'outlined'}
+                      onClick={() => setUserSortBy(id)}
+                    />
+                  ))}
+                </Stack>
+              </Stack>
+
+              {userTemplateLanguages.length > 0 && (
+                <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                  <Chip
+                    size="small"
+                    label={`Todas (${userTemplates.length})`}
+                    color={userLangFilter === 'all' ? 'primary' : 'default'}
+                    variant={userLangFilter === 'all' ? 'filled' : 'outlined'}
+                    onClick={() => {
+                      setUserLangFilter('all');
+                      setUserPage(1);
+                    }}
+                  />
+                  {userTemplateLanguages.map((item) => (
+                    <Chip
+                      key={item.language}
+                      size="small"
+                      label={`${item.language} (${item.count})`}
+                      color={userLangFilter === item.language ? 'primary' : 'default'}
+                      variant={userLangFilter === item.language ? 'filled' : 'outlined'}
+                      onClick={() => {
+                        setUserLangFilter(item.language);
+                        setUserPage(1);
+                      }}
+                    />
+                  ))}
+                </Stack>
+              )}
 
               {userTemplatesError && <Alert severity="error">{userTemplatesError}</Alert>}
 
@@ -956,23 +1647,115 @@ export function NewProjectDialog() {
                 </Alert>
               )}
 
-              <Stack spacing={1} sx={{ maxHeight: 300, overflowY: 'auto' }}>
-                {userTemplates.map((repo) =>
-                  renderTemplateCard(repo, selectedUserTemplate?.id === repo.id, () =>
-                    setSelectedUserTemplate(repo)
-                  )
-                )}
-              </Stack>
+              {userViewMode === 'compact' ? (
+                <Stack spacing={0.75} sx={{ maxHeight: 360, overflowY: 'auto', pr: 0.5 }}>
+                  {pagedUserTemplates.visibleItems.map((repo) =>
+                    renderTemplateCard(
+                      repo,
+                      selectedUserTemplate?.id === repo.id,
+                      () => setSelectedUserTemplate(repo),
+                      true
+                    )
+                  )}
+                </Stack>
+              ) : (
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+                    gap: 1,
+                    maxHeight: 360,
+                    overflowY: 'auto',
+                    pr: 0.5
+                  }}
+                >
+                  {pagedUserTemplates.visibleItems.map((repo) =>
+                    renderTemplateCard(
+                      repo,
+                      selectedUserTemplate?.id === repo.id,
+                      () => setSelectedUserTemplate(repo),
+                      false
+                    )
+                  )}
+                </Box>
+              )}
+
+              {pagedUserTemplates.hasMore && (
+                <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+                  <Button size="small" onClick={() => setUserPage((p) => p + 1)}>
+                    Mostrar mais (+{pagedUserTemplates.remainingCount})
+                  </Button>
+                </Box>
+              )}
             </Stack>
           )}
 
           {modeTab === 2 && (
-            <Stack spacing={2}>
+            <Stack spacing={1.5}>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                <Chip
+                  size="small"
+                  icon={<GitHubIcon fontSize="small" />}
+                  label="Repositórios GitHub"
+                  color={publicSource === 'github' ? 'primary' : 'default'}
+                  variant={publicSource === 'github' ? 'filled' : 'outlined'}
+                  onClick={() => setPublicSource('github')}
+                />
+                <Chip
+                  size="small"
+                  icon={<PublicIcon fontSize="small" />}
+                  label="Starters Oficiais (npm API)"
+                  color={publicSource === 'npm' ? 'primary' : 'default'}
+                  variant={publicSource === 'npm' ? 'filled' : 'outlined'}
+                  onClick={() => setPublicSource('npm')}
+                />
+                <Box sx={{ flexGrow: 1 }} />
+                {publicSource === 'github' && (
+                  <>
+                    <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                      Exibindo {pagedPublicTemplates.visibleItems.length} de {filteredPublicTemplates.length}
+                    </Typography>
+                    <ToggleButtonGroup
+                      size="small"
+                      exclusive
+                      value={publicViewMode}
+                      onChange={(_e, next: 'grid' | 'compact' | null) =>
+                        next && setPublicViewMode(next)
+                      }
+                    >
+                      <ToggleButton value="grid" aria-label="Grade de templates públicos">
+                        <GridViewIcon fontSize="small" />
+                      </ToggleButton>
+                      <ToggleButton value="compact" aria-label="Lista compacta de templates públicos">
+                        <ViewListIcon fontSize="small" />
+                      </ToggleButton>
+                    </ToggleButtonGroup>
+                  </>
+                )}
+              </Stack>
+
+              <Stack direction="row" spacing={0.75} sx={{ overflowX: 'auto', pb: 0.5 }}>
+                {PUBLIC_TEMPLATE_QUICK_TOPICS.map((topic) => (
+                  <Chip
+                    key={topic.id}
+                    size="small"
+                    label={topic.label}
+                    variant={publicQuery === topic.query ? 'filled' : 'outlined'}
+                    color="secondary"
+                    onClick={() => {
+                      setPublicQuery(topic.query);
+                      void runPublicSearch(topic.query, false);
+                    }}
+                    sx={{ flexShrink: 0 }}
+                  />
+                ))}
+              </Stack>
+
               <Stack direction="row" spacing={1}>
                 <TextField
                   size="small"
                   fullWidth
-                  label="Buscar templates populares no GitHub (ex: nextjs prisma sqlite, fastapi, tauri)"
+                  label="Buscar templates populares no GitHub ou starters npm (ex: nextjs prisma, fastapi, tauri)"
                   value={publicQuery}
                   onChange={(e) => setPublicQuery(e.target.value)}
                   onKeyDown={(e) => {
@@ -989,15 +1772,170 @@ export function NewProjectDialog() {
                 </Button>
               </Stack>
 
+              {publicSource === 'github' && (
+                <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
+                  <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                    <Chip
+                      size="small"
+                      label={`Todas (${publicTemplates.length})`}
+                      color={publicLangFilter === 'all' ? 'primary' : 'default'}
+                      variant={publicLangFilter === 'all' ? 'filled' : 'outlined'}
+                      onClick={() => {
+                        setPublicLangFilter('all');
+                        setPublicPage(1);
+                      }}
+                    />
+                    {publicTemplateLanguages.map((item) => (
+                      <Chip
+                        key={item.language}
+                        size="small"
+                        label={`${item.language} (${item.count})`}
+                        color={publicLangFilter === item.language ? 'primary' : 'default'}
+                        variant={publicLangFilter === item.language ? 'filled' : 'outlined'}
+                        onClick={() => {
+                          setPublicLangFilter(item.language);
+                          setPublicPage(1);
+                        }}
+                      />
+                    ))}
+                  </Stack>
+
+                  <Stack direction="row" spacing={0.5}>
+                    <Chip
+                      size="small"
+                      label="Mais estrelas"
+                      color={publicSortBy === 'stars' ? 'primary' : 'default'}
+                      variant={publicSortBy === 'stars' ? 'filled' : 'outlined'}
+                      onClick={() => setPublicSortBy('stars')}
+                    />
+                    <Chip
+                      size="small"
+                      label="Mais recentes"
+                      color={publicSortBy === 'updated' ? 'primary' : 'default'}
+                      variant={publicSortBy === 'updated' ? 'filled' : 'outlined'}
+                      onClick={() => setPublicSortBy('updated')}
+                    />
+                  </Stack>
+                </Stack>
+              )}
+
               {publicTemplatesError && <Alert severity="error">{publicTemplatesError}</Alert>}
 
-              <Stack spacing={1} sx={{ maxHeight: 300, overflowY: 'auto' }}>
-                {publicTemplates.map((repo) =>
-                  renderTemplateCard(repo, selectedPublicTemplate?.id === repo.id, () =>
-                    setSelectedPublicTemplate(repo)
-                  )
-                )}
-              </Stack>
+              {publicSource === 'github' ? (
+                <>
+                  {publicViewMode === 'compact' ? (
+                    <Stack spacing={0.75} sx={{ maxHeight: 360, overflowY: 'auto', pr: 0.5 }}>
+                      {pagedPublicTemplates.visibleItems.map((repo) =>
+                        renderTemplateCard(
+                          repo,
+                          selectedPublicTemplate?.id === repo.id,
+                          () => setSelectedPublicTemplate(repo),
+                          true
+                        )
+                      )}
+                    </Stack>
+                  ) : (
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+                        gap: 1,
+                        maxHeight: 360,
+                        overflowY: 'auto',
+                        pr: 0.5
+                      }}
+                    >
+                      {pagedPublicTemplates.visibleItems.map((repo) =>
+                        renderTemplateCard(
+                          repo,
+                          selectedPublicTemplate?.id === repo.id,
+                          () => setSelectedPublicTemplate(repo),
+                          false
+                        )
+                      )}
+                    </Box>
+                  )}
+
+                  {pagedPublicTemplates.hasMore && (
+                    <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+                      <Button size="small" onClick={() => setPublicPage((p) => p + 1)}>
+                        Mostrar mais (+{pagedPublicTemplates.remainingCount})
+                      </Button>
+                    </Box>
+                  )}
+                </>
+              ) : (
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+                    gap: 1,
+                    maxHeight: 360,
+                    overflowY: 'auto',
+                    pr: 0.5
+                  }}
+                >
+                  {filteredNpmStarters.map((pkg) => {
+                    const isSelected = Boolean(
+                      pkg.fullName && selectedPublicTemplate?.fullName === pkg.fullName
+                    );
+                    const selectable = Boolean(pkg.cloneUrl && pkg.fullName);
+                    return (
+                      <Card
+                        key={pkg.name}
+                        variant="outlined"
+                        sx={{
+                          borderColor: isSelected ? 'primary.main' : 'divider',
+                          bgcolor: isSelected ? 'action.selected' : 'background.paper',
+                          opacity: selectable ? 1 : 0.72
+                        }}
+                      >
+                        <CardActionArea
+                          disabled={!selectable}
+                          onClick={() => handleSelectNpmStarter(pkg)}
+                          sx={{ p: 1.25, height: '100%' }}
+                        >
+                          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                            <Typography variant="subtitle2" fontWeight={700} noWrap>
+                              {pkg.name}
+                            </Typography>
+                            <Stack direction="row" spacing={0.5} alignItems="center">
+                              <Chip size="small" color="primary" variant="outlined" label={`v${pkg.version}`} sx={{ height: 18, fontSize: '0.68rem' }} />
+                              <Tooltip title="Abrir no npm">
+                                <IconButton
+                                  size="small"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void window.nexus.openExternalUrl(pkg.npmUrl);
+                                  }}
+                                >
+                                  <OpenInNewIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            </Stack>
+                          </Box>
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{
+                              mt: 0.5,
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden'
+                            }}
+                          >
+                            {pkg.description || 'Sem descrição'}
+                          </Typography>
+                          <Typography variant="caption" color={selectable ? 'success.main' : 'text.secondary'} display="block" sx={{ mt: 0.5 }}>
+                            {selectable ? `GitHub: ${pkg.fullName}` : 'Sem repositório GitHub vinculável'}
+                          </Typography>
+                        </CardActionArea>
+                      </Card>
+                    );
+                  })}
+                </Box>
+              )}
             </Stack>
           )}
 

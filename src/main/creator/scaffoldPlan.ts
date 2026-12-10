@@ -471,7 +471,8 @@ console.log(\`Hono listening on http://localhost:\${port}\`);
 
 export function buildScaffoldPlan(
   input: CreateProjectInput,
-  resolvedMeta?: LivePackageMeta | null
+  resolvedMeta?: LivePackageMeta | null,
+  liveGitignore?: string | null
 ): ScaffoldPlanPreview {
   const sanitizedName = sanitizeProjectName(input.projectName);
   const parentDir = input.parentDir.trim();
@@ -876,7 +877,10 @@ export default defineConfig({
     files.push({ relativePath: '.env', content: envContent });
   }
 
-  files.push({ relativePath: '.gitignore', content: buildGitignore(stack) });
+  files.push({
+    relativePath: '.gitignore',
+    content: liveGitignore?.trim() ? liveGitignore : buildGitignore(stack)
+  });
   files.push({ relativePath: 'README.md', content: buildReadme(sanitizedName, fw.name, stack) });
 
   if (stack.license && stack.license !== 'none') {

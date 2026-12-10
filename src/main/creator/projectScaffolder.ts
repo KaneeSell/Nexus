@@ -32,6 +32,7 @@ export interface ScaffolderDeps {
   execCommand?: ExecCommandFn;
   fsOps?: ScaffolderFsOps;
   resolvedMeta?: LivePackageMeta | null;
+  liveGitignore?: string | null;
 }
 
 export function defaultExecCommand(
@@ -88,7 +89,7 @@ export async function executeCreateProject(
   const fsOps = deps.fsOps ?? defaultFsOps;
 
   try {
-    const plan = buildScaffoldPlan(input, deps.resolvedMeta);
+    const plan = buildScaffoldPlan(input, deps.resolvedMeta, deps.liveGitignore);
     const parentDir = input.parentDir.trim();
     const totalSteps = plan.commands.length + (plan.files.length > 0 ? 1 : 0);
 
