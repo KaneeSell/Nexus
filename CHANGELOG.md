@@ -4,6 +4,23 @@ Todas as mudanças notáveis do **Nexus** são documentadas neste arquivo seguin
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-10
+
+### Adicionado
+- **Design System Oficial via Google Stitch (`DESIGN.md` + `src/shared/designSystem.ts` + `src/renderer/src/theme.ts`):**
+  - Avaliação comparativa autônoma de 3 modelos no Stitch Canvas (`Obsidian Command Deck`, `Swiss Editorial Monolith` e `Aurora Glass Studio`), com aprovação do **Obsidian Command Deck** (`9.72 / 10`) e paridade **Crisp Daylight Editorial** no modo claro.
+  - Tipografia técnica com `Space Grotesk` (títulos), `Inter` (interface) e `JetBrains Mono` (caminhos, comandos e terminal), além de superfícies de carbono (`#070A10` / `#0D131F` / `#131B2E`) e bordas estruturais de `1px`.
+- **Nova Tela Inicial (`HomeScreen.tsx`):**
+  - Hero Command Launchpad com abertura direta por caminho (`C:\...` + `Explorar`), 4 cards Bento de telemetria em tempo real (`Workspaces Salvos`, `Projetos na Sessão`, `Arsenal Detectado` e `CLI Global nexus .`).
+  - Painel de Workspaces Fixados e Recentes, 4 atalhos rápidos para o Criador de Projetos, lista de IDEs/CLIs de IA/Terminais detectados e guia rápido de comandos CLI/TUI copiáveis em 1 clique.
+- **Alternador `Início | Cockpit` e Filtro Inteligente de Scripts:**
+  - `TopBar` translúcida com emblema hexagonal Nexus, alternador segmentado de visualização e breadcrumb interativo.
+  - `ScriptsTab` com busca instantânea, chips de categoria (`Dev`, `Build`, `Test`, `Lint`, `Database`, `Release`, `Outros`) e cópia rápida de comando.
+
+### Alterado
+- **Redesign Completo do Layout Desktop:** renovação visual de `App.tsx`, `TopBar.tsx`, `ProjectSidebar.tsx`, `ScriptsTab.tsx`, `PipelinesTab.tsx` (cadeia visual de etapas), `HistoryTab.tsx` (linha do tempo com barra de status lateral) e `RunnerConsole.tsx`.
+- **Suíte de Testes Padronizada em Vitest:** remoção completa do Playwright E2E (`tests/e2e`, `playwright.config.ts` e `@playwright/test`), mantendo `typecheck` + `vitest run --coverage` (100% por arquivo) + `build` no `npm run verify` e nos workflows de CI/CD.
+
 ## [0.8.2] - 2026-12-10
 
 ### Alterado
