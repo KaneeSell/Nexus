@@ -121,6 +121,16 @@ describe('environmentManager', () => {
       const sysPath = await defaultReadWindowsSystemPath();
       expect(typeof sysPath).toBe('string');
 
+      const okPath = await defaultReadWindowsSystemPath(((
+        _exe: string,
+        _args: string[],
+        _opts: unknown,
+        cb: (err: Error | null, stdout: string) => void
+      ) => {
+        cb(null, '  C:\\Win\\Bin  ');
+      }) as unknown as typeof import('child_process').execFile);
+      expect(okPath).toBe('C:\\Win\\Bin');
+
       const errPath = await defaultReadWindowsSystemPath(((
         _exe: string,
         _args: string[],
@@ -130,6 +140,10 @@ describe('environmentManager', () => {
         cb(new Error('ps failed'), '');
       }) as unknown as typeof import('child_process').execFile);
       expect(errPath).toBe('');
+
+      // Default deps for refreshProcessPathFromSystem (both current OS and forced win32)
+      await refreshProcessPathFromSystem();
+      await refreshProcessPathFromSystem({ platform: 'win32', readWindowsSystemPath: async () => '' });
 
       // Test empty process.env.Path and PATH fallback
       delete process.env.Path;
