@@ -140,13 +140,14 @@ describe('cliManager', () => {
   it('handles linux symlink install, status, fallback existsSync, and uninstall', async () => {
     setPlatform('linux');
     appMock.isPackaged = true;
+    const resourcesRoot = path.join(path.parse(os.homedir()).root, 'opt', 'nexus', 'resources');
     Object.defineProperty(process, 'resourcesPath', {
-      value: '/opt/nexus/resources',
+      value: resourcesRoot,
       configurable: true
     });
 
     const symlinkPath = path.join(os.homedir(), '.local', 'bin', 'nexus');
-    const targetScript = path.join('/opt/nexus/resources', 'bin', 'nexus');
+    const targetScript = path.join(resourcesRoot, 'bin', 'nexus');
 
     existsSyncMock.mockReturnValue(true);
     readlinkSyncMock.mockReturnValue(targetScript);
