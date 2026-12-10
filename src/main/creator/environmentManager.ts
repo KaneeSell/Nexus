@@ -215,8 +215,9 @@ export async function runSystemToolsAction(
   deps: EnvironmentManagerDeps = {}
 ): Promise<ToolActionResult> {
   const execCommand = deps.execCommand ?? defaultExecCommand;
+  const runVersionCheck = deps.runVersionCheck ?? defaultRunVersionCheck;
   const platform = deps.platform ?? process.platform;
-  const currentEnv = await scanSystemEnvironment(deps);
+  const currentEnv = await scanSystemEnvironment({ ...deps, runVersionCheck });
   const installedSet = new Set<SystemToolId>(
     currentEnv.tools.filter((t) => t.installed).map((t) => t.id)
   );
@@ -278,7 +279,7 @@ export async function runSystemToolsAction(
 
     if (toolId === 'node') {
       await refreshProcessPathFromSystem(deps);
-      const checkNpm = await (deps.runVersionCheck ?? defaultRunVersionCheck)('npm');
+      const checkNpm = await runVersionCheck('npm');
       if (checkNpm !== null) hasNpm = true;
     }
   }

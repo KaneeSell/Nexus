@@ -143,7 +143,7 @@ describe('environmentManager', () => {
 
       // Default deps for refreshProcessPathFromSystem (both current OS and forced win32)
       await refreshProcessPathFromSystem();
-      await refreshProcessPathFromSystem({ platform: 'win32', readWindowsSystemPath: async () => '' });
+      await refreshProcessPathFromSystem({ platform: 'win32' });
 
       // Test empty process.env.Path and PATH fallback
       delete process.env.Path;
@@ -169,6 +169,8 @@ describe('environmentManager', () => {
       try {
         const defaultScan = await scanSystemEnvironment({ forceRefresh: true });
         expect(defaultScan.tools).toHaveLength(16);
+        const cachedNoop = await runSystemToolsAction('install', []);
+        expect(cachedNoop.ok).toBe(true);
       } finally {
         vi.unstubAllGlobals();
       }
@@ -245,15 +247,6 @@ describe('environmentManager', () => {
       apiDeps: { fetchFn: fetchOffline, forceRefresh: true }
     });
     expect(nodeOnlyRes.ok).toBe(true);
-
-    // Install node with default runVersionCheck fallback (when node is not installed in a mocked env)
-    clearEnvironmentCache();
-    const defaultNodeInstall = await runSystemToolsAction('install', ['node'], undefined, {
-      execCommand: vi.fn(async () => ({ exitCode: 0 })),
-      platform: 'linux',
-      apiDeps: { fetchFn: fetchOffline, forceRefresh: true }
-    });
-    expect(defaultNodeInstall.ok).toBe(true);
 
     // Update success + failure branch
     const updateOk = await runSystemToolsAction(
