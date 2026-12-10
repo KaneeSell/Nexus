@@ -42,10 +42,14 @@ Por padrão, estes comandos consultam diretamente o banco SQLite de qualquer pas
 - `Tab` ou `1` / `2` / `3` / `4`: alternar entre **Projetos**, **Pipelines**, **Comandos** e **Histórico**
 - `Enter`: executar pipeline/comando selecionado (ou filtrar comandos do projeto selecionado)
 - `r`: sincronizar banco SQLite com os workspaces em disco (sync real com progresso)
-- `/`: abrir barra de busca instantânea ou slash commands (`/sync`, `/run <nome>`, `/filter <txt>`, `/clear`, `/gui`, `/help`, `/quit`)
+- `/`: abrir barra de busca instantânea ou slash commands (`/sync`, `/run <nome>`, `/open <app> [--yolo|--resume]`, `/filter <txt>`, `/gui`, `/help`, `/quit`)
+- `z`: alternar **modo Zoom** no console de execução ao vivo da TUI
+- `[` / `]` ou `PageUp` / `PageDown`: navegar pelo histórico de logs (scrollback) no console da TUI
 - `c` / `Ctrl+C`: cancelar execução ativa no console embutido
 - `g`: abrir a interface gráfica Electron na pasta do item selecionado
 - `q` / `Esc`: limpar filtro ou sair
+
+> **Dica:** `nexus run <alvo>` e `nexus export <pipeline>` agora sugerem alvos parecidos (via distância de Levenshtein) quando o nome informado não é encontrado, e executam comandos multi-ecossistema (`Makefile`, `justfile`, `Taskfile.yml`, `Cargo.toml`, `pyproject.toml`, `go.mod`, `mise.toml`, `docker-compose.yml`) diretamente sem prefixo de `package.json`.
 
 ---
 

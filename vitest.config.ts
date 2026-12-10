@@ -16,8 +16,11 @@ export default defineConfig({
         'src/cli/commandChecker.ts',
         'src/cli/tui/NexusTuiApp.tsx',
         'src/shared/cliArgs.ts',
+        'src/shared/commandArgs.ts',
         'src/shared/creatorListUtils.ts',
         'src/shared/designSystem.ts',
+        'src/shared/externalToolCatalog.ts',
+        'src/shared/logRingBuffer.ts',
         'src/shared/projectCatalog.ts',
         'src/shared/semverBump.ts',
         'src/shared/toolRegistry.ts',
@@ -31,7 +34,10 @@ export default defineConfig({
         'src/main/creator/scaffoldPlan.ts',
         'src/main/engine/envLoader.ts',
         'src/main/engine/pipelineExporter.ts',
+        'src/main/engine/runnerEnv.ts',
+        'src/main/adapters/multiEcosystemAdapters.ts',
         'src/main/adapters/nodeAdapter.ts',
+        'src/main/scanner/gitStatusReader.ts',
         'src/main/system/cliManager.ts'
       ],
       thresholds: {

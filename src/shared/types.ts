@@ -2,6 +2,39 @@ import type { CliTab } from './cliArgs';
 
 export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
 
+export type ProjectToolManager =
+  | PackageManager
+  | 'cargo'
+  | 'uv'
+  | 'poetry'
+  | 'pip'
+  | 'go'
+  | 'make'
+  | 'just'
+  | 'task'
+  | 'mise'
+  | 'docker';
+
+export type AiLaunchMode = 'normal' | 'yolo' | 'resume';
+
+export interface OpenWithToolOptions {
+  mode?: AiLaunchMode;
+}
+
+export interface GitRepoStatusDTO {
+  isRepo: boolean;
+  branch: string;
+  ahead: number;
+  behind: number;
+  modified: number;
+  staged: number;
+  untracked: number;
+  stashCount: number;
+  detached: boolean;
+  clean: boolean;
+  summary: string;
+}
+
 export type OnErrorAction = 'stop' | 'continue' | 'run_command';
 
 export type StepKind = 'script' | 'command';
@@ -41,11 +74,16 @@ export interface DetectedToolDTO {
   category: ExternalToolCategory;
   executable: string;
   commandName: string;
+  supportsYolo?: boolean;
+  supportsResume?: boolean;
 }
 
 export interface ProjectScript {
   name: string;
   command: string;
+  source?: string;
+  description?: string;
+  kind?: StepKind;
 }
 
 export interface ScannedProject {
@@ -53,12 +91,15 @@ export interface ScannedProject {
   name: string;
   path: string;
   adapterType: string;
-  packageManager: PackageManager;
+  packageManager: ProjectToolManager;
   version?: string;
   description?: string;
   hasNodeModules: boolean;
   scripts: ProjectScript[];
   lastScannedAt: string;
+  gitStatus?: GitRepoStatusDTO | null;
+  agentContextFiles?: string[];
+  isMonorepoRoot?: boolean;
 }
 
 export type ScanPhase = 'starting' | 'listing' | 'inspecting' | 'syncing' | 'done' | 'error';
@@ -205,13 +246,15 @@ export interface RunExecutionOptions {
   continueOnError?: boolean;
   dryRun?: boolean;
   envProfile?: string | null;
+  extraArgs?: string | null;
 }
 
 export interface RunScriptsBatchInput extends RunExecutionOptions {
   projectId: string;
   projectPath: string;
-  packageManager: PackageManager;
+  packageManager: ProjectToolManager;
   scripts: string[];
+  items?: Array<{ name: string; command?: string; source?: string }>;
   title?: string;
 }
 
@@ -532,8 +575,10 @@ export interface NexusAPI {
     input: {
       projectId: string;
       projectPath: string;
-      packageManager: PackageManager;
+      packageManager: ProjectToolManager;
       scriptName: string;
+      rawCommand?: string;
+      source?: string;
     } & RunExecutionOptions
   ) => Promise<{ runId: string }>;
   runScriptsBatch: (input: RunScriptsBatchInput) => Promise<{ runId: string }>;
@@ -545,7 +590,11 @@ export interface NexusAPI {
   openInExplorer: (targetPath: string) => Promise<void>;
   openInTerminal: (targetPath: string) => Promise<void>;
   getDetectedTools: (refresh?: boolean) => Promise<DetectedToolDTO[]>;
-  openWithTool: (toolId: string, targetPath: string) => Promise<void>;
+  openWithTool: (
+    toolId: string,
+    targetPath: string,
+    options?: OpenWithToolOptions
+  ) => Promise<void>;
 
   getSetting: (key: string) => Promise<string | null>;
   setSetting: (key: string, value: string) => Promise<void>;

@@ -170,26 +170,41 @@ export function ProjectSidebar() {
                     </Box>
                   }
                   secondary={
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 0.2 }}>
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        sx={{ fontFamily: NEXUS_FONTS.mono, fontSize: '0.68rem' }}
-                      >
-                        {project.scripts.length} script(s)
-                      </Typography>
-                      {!project.hasNodeModules && (
-                        <Box
-                          component="span"
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.2, mt: 0.2 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{ fontFamily: NEXUS_FONTS.mono, fontSize: '0.68rem' }}
+                        >
+                          {project.scripts.length} script(s)
+                        </Typography>
+                        {project.adapterType === 'node' && !project.hasNodeModules && (
+                          <Box
+                            component="span"
+                            sx={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: '50%',
+                              bgcolor: tokens.warning,
+                              display: 'inline-block'
+                            }}
+                            title="sem node_modules"
+                          />
+                        )}
+                      </Box>
+                      {project.gitStatus?.isRepo && (
+                        <Typography
+                          variant="caption"
+                          noWrap
                           sx={{
-                            width: 6,
-                            height: 6,
-                            borderRadius: '50%',
-                            bgcolor: tokens.warning,
-                            display: 'inline-block'
+                            fontFamily: NEXUS_FONTS.mono,
+                            fontSize: '0.64rem',
+                            color: project.gitStatus.clean ? tokens.success : tokens.warning
                           }}
-                          title="sem node_modules"
-                        />
+                        >
+                          {project.gitStatus.summary}
+                        </Typography>
                       )}
                     </Box>
                   }

@@ -18,10 +18,12 @@ import {
   openTerminalAt,
   openWithTool
 } from '../../main/system/toolDetector';
+import { isDirectCommandSource } from '../../shared/commandArgs';
 import type {
   CliLaunchOptions,
   OnErrorAction,
-  PackageManager,
+  OpenWithToolOptions,
+  ProjectToolManager,
   StepKind
 } from '../../shared/types';
 import { getNexusVersion } from '../../shared/version';
@@ -238,7 +240,7 @@ export async function startNexusTui(options?: { autoSync?: boolean }): Promise<v
       const runId = await runner.startExecution({
         projectId: pipeline.projectId,
         projectPath: pipeline.project.path,
-        packageManager: (pipeline.project.packageManager || 'npm') as PackageManager,
+        packageManager: (pipeline.project.packageManager || 'npm') as ProjectToolManager,
         pipelineId: pipeline.id,
         title: `Pipeline: ${pipeline.name}`,
         steps,
@@ -256,17 +258,19 @@ export async function startNexusTui(options?: { autoSync?: boolean }): Promise<v
     },
 
     onRunCommand: async (cmd: TuiCommandItem, callbacks: TuiRunnerCallbacks) => {
+      const direct = isDirectCommandSource(cmd.source);
       const runId = await runner.startExecution({
         projectId: cmd.projectId,
         projectPath: cmd.projectPath,
-        packageManager: (cmd.packageManager || 'npm') as PackageManager,
+        packageManager: (cmd.packageManager || 'npm') as ProjectToolManager,
         pipelineId: null,
         title: `Script: ${cmd.name} (${cmd.projectName})`,
         steps: [
           {
             name: cmd.name,
-            kind: 'script',
-            command: cmd.name,
+            kind: direct ? 'command' : 'script',
+            command: direct ? cmd.command : cmd.name,
+            source: cmd.source,
             onErrorAction: 'stop'
           }
         ],
@@ -289,12 +293,12 @@ export async function startNexusTui(options?: { autoSync?: boolean }): Promise<v
       openDesktopGui(targetPath);
     },
 
-    onOpenTool: async (toolId: string, targetPath: string) => {
+    onOpenTool: async (toolId: string, targetPath: string, options?: OpenWithToolOptions) => {
       if (toolId === 'terminal') {
         await openTerminalAt(targetPath);
         return;
       }
-      await openWithTool(toolId, targetPath);
+      await openWithTool(toolId, targetPath, options);
     }
   };
 

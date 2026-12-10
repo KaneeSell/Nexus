@@ -908,4 +908,81 @@ describe('NexusTuiApp', () => {
       activeRender = null;
     }
   });
+
+  it('supports console zoom (z), log scrollback ([ / ]), command description, and /open --yolo|--resume', async () => {
+    const cmds = makeCommands();
+    cmds[0] = {
+      ...cmds[0],
+      source: 'Makefile',
+      description: 'Dev server watch task'
+    };
+    const data = makeInitialData({ commands: cmds });
+    const controller = makeController(data, {
+      onRunCommand: vi.fn(async (cmd, cbs) => {
+        cbs.onRunStatus({
+          runId: 'run-zoom',
+          projectId: cmd.projectId,
+          pipelineId: null,
+          title: `Script: ${cmd.name}`,
+          status: 'success',
+          startedAt: '2026-12-10T10:00:00.000Z',
+          finishedAt: '2026-12-10T10:00:01.000Z'
+        });
+        for (let i = 1; i <= 15; i += 1) {
+          cbs.onLog({
+            runId: 'run-zoom',
+            stepIndex: 0,
+            stream: 'stdout',
+            chunk: `log line ${i}\n`,
+            timestamp: '2026-12-10T10:00:00.000Z'
+          });
+        }
+        return 'run-zoom';
+      })
+    });
+
+    activeRender = await renderInk(<NexusTuiApp initialData={data} controller={controller} />);
+    await activeRender.press(' ');
+    await activeRender.press('3');
+    expect(activeRender.lastFrame()).toContain('Dev server watch task');
+
+    await activeRender.press('\r');
+    await flushInk();
+    expect(activeRender.lastFrame()).toContain('15 linhas');
+
+    await activeRender.press('[');
+    await activeRender.press(']');
+    await activeRender.press('z');
+    expect(activeRender.lastFrame()).toContain('[ZOOM · z restaurar]');
+    await activeRender.press('z');
+    expect(activeRender.lastFrame()).not.toContain('[ZOOM · z restaurar]');
+
+    await activeRender.press('/');
+    for (const ch of '/open vscode --yolo') await activeRender.press(ch);
+    await activeRender.press('\r');
+    await flushInk();
+    expect(controller.onOpenTool).toHaveBeenCalledWith('vscode', 'F:\\Projects\\proj-1', {
+      mode: 'yolo'
+    });
+
+    await activeRender.press('/');
+    for (const ch of '/open vscode --resume') await activeRender.press(ch);
+    await activeRender.press('\r');
+    await flushInk();
+    expect(controller.onOpenTool).toHaveBeenCalledWith('vscode', 'F:\\Projects\\proj-1', {
+      mode: 'resume'
+    });
+
+    await activeRender.press('/');
+    for (const ch of '/open --yolo') await activeRender.press(ch);
+    await activeRender.press('\r');
+    await flushInk();
+    expect(activeRender.lastFrame()).toContain('Uso: /open');
+
+    await activeRender.press('/');
+    for (const ch of '/open nonexistent --yolo') await activeRender.press(ch);
+    await activeRender.press('\r');
+    await flushInk();
+    expect(activeRender.lastFrame()).toContain('não detectada neste PC');
+  });
 });

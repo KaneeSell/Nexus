@@ -1,7 +1,12 @@
 import { spawn, execFile, type ChildProcess } from 'child_process';
+import path from 'path';
+import {
+  buildPackageManagerScriptCmd,
+  resolveExecutableStepCommand
+} from '../../shared/commandArgs';
 import type {
   OnErrorAction,
-  PackageManager,
+  ProjectToolManager,
   RunExecutionOptions,
   RunLogEvent,
   RunStatus,
@@ -11,6 +16,7 @@ import type {
 } from '../../shared/types';
 import { getPrisma } from '../db/prisma';
 import { loadEnvProfile } from './envLoader';
+import { buildExecutionEnv } from './runnerEnv';
 
 export interface ExecutableStep {
   name: string;
@@ -19,6 +25,10 @@ export interface ExecutableStep {
   onErrorAction: OnErrorAction;
   onErrorCommand?: string | null;
   onSuccessCommand?: string | null;
+  source?: string | null;
+  workingDir?: string | null;
+  timeoutMs?: number | null;
+  extraArgs?: string | null;
 }
 
 export interface RunnerCallbacks {
@@ -30,21 +40,11 @@ export interface RunnerCallbacks {
 interface ActiveExecution {
   runId: string;
   cancelled: boolean;
-  currentChild: ChildProcess | null;
+  activeChildren: Set<ChildProcess>;
 }
 
-export function buildPackageScriptCommand(packageManager: PackageManager, scriptName: string): string {
-  switch (packageManager) {
-    case 'pnpm':
-      return `pnpm run ${scriptName}`;
-    case 'yarn':
-      return `yarn ${scriptName}`;
-    case 'bun':
-      return `bun run ${scriptName}`;
-    case 'npm':
-    default:
-      return process.platform === 'win32' ? `npm.cmd run ${scriptName}` : `npm run ${scriptName}`;
-  }
+export function buildPackageScriptCommand(packageManager: ProjectToolManager, scriptName: string): string {
+  return buildPackageManagerScriptCmd(packageManager, scriptName);
 }
 
 function killProcessTree(pid: number): Promise<void> {
@@ -73,7 +73,7 @@ export class ProcessRunner {
     params: {
       projectId: string;
       projectPath: string;
-      packageManager: PackageManager;
+      packageManager: ProjectToolManager;
       pipelineId: string | null;
       title: string;
       steps: ExecutableStep[];
@@ -94,7 +94,7 @@ export class ProcessRunner {
     const execution: ActiveExecution = {
       runId: runRecord.id,
       cancelled: false,
-      currentChild: null
+      activeChildren: new Set()
     };
     this.activeRuns.set(runRecord.id, execution);
 
@@ -132,9 +132,10 @@ export class ProcessRunner {
     const execution = this.activeRuns.get(runId);
     if (!execution) return false;
     execution.cancelled = true;
-    if (execution.currentChild?.pid) {
-      await killProcessTree(execution.currentChild.pid);
-    }
+    const pids = Array.from(execution.activeChildren)
+      .map((child) => child.pid)
+      .filter((pid): pid is number => typeof pid === 'number');
+    await Promise.all(pids.map((pid) => killProcessTree(pid)));
     return true;
   }
 
@@ -143,7 +144,7 @@ export class ProcessRunner {
     params: {
       projectId: string;
       projectPath: string;
-      packageManager: PackageManager;
+      packageManager: ProjectToolManager;
       pipelineId: string | null;
       title: string;
       steps: ExecutableStep[];
@@ -151,6 +152,7 @@ export class ProcessRunner {
       continueOnError?: boolean;
       dryRun?: boolean;
       envProfile?: string | null;
+      extraArgs?: string | null;
     }
   ): Promise<void> {
     let fullLogs = '';
@@ -189,10 +191,15 @@ export class ProcessRunner {
       appendLog(null, 'system', `[DRY-RUN] Simulando plano de execução (nenhum comando será executado):\n`);
       for (let i = 0; i < params.steps.length; i += 1) {
         const step = params.steps[i];
-        const shellCommand =
-          step.kind === 'script'
-            ? buildPackageScriptCommand(params.packageManager, step.command)
-            : step.command;
+        const resolved = resolveExecutableStepCommand({
+          packageManager: params.packageManager,
+          name: step.name,
+          command: step.command,
+          kind: step.kind,
+          source: step.source,
+          extraArgs: step.extraArgs ?? params.extraArgs
+        });
+        const shellCommand = resolved.shellCommand;
         const effectiveErrorAction = params.continueOnError ? 'continue (override)' : step.onErrorAction;
 
         params.callbacks.onStepStatus({
@@ -235,10 +242,18 @@ export class ProcessRunner {
       }
 
       const step = params.steps[i];
-      const shellCommand =
-        step.kind === 'script'
-          ? buildPackageScriptCommand(params.packageManager, step.command)
-          : step.command;
+      const resolved = resolveExecutableStepCommand({
+        packageManager: params.packageManager,
+        name: step.name,
+        command: step.command,
+        kind: step.kind,
+        source: step.source,
+        extraArgs: step.extraArgs ?? params.extraArgs
+      });
+      const shellCommand = resolved.shellCommand;
+      const stepCwd = step.workingDir
+        ? path.resolve(params.projectPath, step.workingDir)
+        : params.projectPath;
 
       params.callbacks.onStepStatus({
         runId: execution.runId,
@@ -251,9 +266,10 @@ export class ProcessRunner {
       const exitCode = await this.spawnCommand(
         execution,
         shellCommand,
-        params.projectPath,
+        stepCwd,
         envInfo.vars,
-        (stream, chunk) => appendLog(i, stream, chunk)
+        (stream, chunk) => appendLog(i, stream, chunk),
+        step.timeoutMs ?? null
       );
 
       if (execution.cancelled) {
@@ -354,21 +370,31 @@ export class ProcessRunner {
     command: string,
     cwd: string,
     extraEnv: Record<string, string>,
-    onOutput: (stream: 'stdout' | 'stderr', chunk: string) => void
+    onOutput: (stream: 'stdout' | 'stderr', chunk: string) => void,
+    timeoutMs: number | null = null
   ): Promise<number | null> {
     return new Promise((resolve) => {
       const child = spawn(command, {
         cwd,
         shell: true,
         windowsHide: true,
-        env: {
-          ...process.env,
-          ...extraEnv,
-          FORCE_COLOR: '0'
-        }
+        env: buildExecutionEnv({
+          baseEnv: process.env,
+          extraEnv,
+          cwd
+        })
       });
 
-      execution.currentChild = child;
+      execution.activeChildren.add(child);
+      let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+      if (timeoutMs && timeoutMs > 0) {
+        timeoutHandle = setTimeout(() => {
+          onOutput('stderr', `\n[timeout] Etapa excedeu o limite de ${timeoutMs}ms e foi encerrada.\n`);
+          if (child.pid) {
+            void killProcessTree(child.pid);
+          }
+        }, timeoutMs);
+      }
 
       child.stdout?.on('data', (data: Buffer) => {
         onOutput('stdout', data.toString('utf-8'));
@@ -383,9 +409,10 @@ export class ProcessRunner {
       });
 
       child.on('close', (code) => {
-        if (execution.currentChild === child) {
-          execution.currentChild = null;
+        if (timeoutHandle) {
+          clearTimeout(timeoutHandle);
         }
+        execution.activeChildren.delete(child);
         resolve(code);
       });
     });

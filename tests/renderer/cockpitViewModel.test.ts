@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { DetectedToolDTO, ScannedProject, WorkspaceHistoryDTO } from '../../src/shared/types';
+import type { DetectedToolDTO, PipelineDTO, ScannedProject, WorkspaceHistoryDTO } from '../../src/shared/types';
 import {
+  buildCommandPaletteItems,
   buildHomeTelemetry,
   classifyScriptCategory,
+  filterCommandPaletteItems,
   filterScriptsByQueryAndCategory,
   formatRunDuration,
-  splitWorkspaces
+  sortProjectScripts,
+  splitWorkspaces,
+  summarizeGitProjects
 } from '../../src/renderer/src/utils/cockpitViewModel';
 
 describe('cockpitViewModel', () => {
@@ -132,5 +136,132 @@ describe('cockpitViewModel', () => {
     expect(
       formatRunDuration('2026-12-10T10:00:00.000Z', '2026-12-10T10:02:15.000Z')
     ).toBe('2m 15s');
+  });
+
+  it('filters scripts by source/description and sorts scripts by mode', () => {
+    const scripts = [
+      { name: 'zeta', command: 'echo z', source: 'Makefile', description: 'Run zeta task' },
+      { name: 'alpha', command: 'echo a', source: 'package.json' },
+      { name: 'beta', command: 'echo b' }
+    ];
+
+    expect(filterScriptsByQueryAndCategory(scripts, 'makefile', 'all')).toEqual([scripts[0]]);
+    expect(filterScriptsByQueryAndCategory(scripts, 'zeta task', 'all')).toEqual([scripts[0]]);
+
+    expect(sortProjectScripts(scripts, 'default').map((s) => s.name)).toEqual(['zeta', 'alpha', 'beta']);
+    expect(sortProjectScripts(scripts, 'name-asc').map((s) => s.name)).toEqual(['alpha', 'beta', 'zeta']);
+    expect(sortProjectScripts(scripts, 'name-desc').map((s) => s.name)).toEqual(['zeta', 'beta', 'alpha']);
+    expect(
+      sortProjectScripts(scripts, 'recent', { beta: 200 }).map((s) => s.name)
+    ).toEqual(['beta', 'alpha', 'zeta']);
+  });
+
+  it('summarizes git repositories and builds/filters command palette items', () => {
+    const projects: ScannedProject[] = [
+      {
+        id: 'p1',
+        name: 'api',
+        path: 'C:\\A\\api',
+        adapterType: 'node',
+        packageManager: 'pnpm',
+        hasNodeModules: true,
+        lastScannedAt: '2026-12-10T10:00:00.000Z',
+        scripts: [{ name: 'dev', command: 'tsx watch', source: 'package.json' }],
+        gitStatus: {
+          isRepo: true,
+          branch: 'main',
+          ahead: 1,
+          behind: 0,
+          modified: 2,
+          staged: 0,
+          untracked: 0,
+          stashCount: 0,
+          detached: false,
+          clean: false,
+          summary: 'main ↑1 • ~2'
+        }
+      },
+      {
+        id: 'p2',
+        name: 'web',
+        path: 'C:\\A\\web',
+        adapterType: 'node',
+        packageManager: 'npm',
+        hasNodeModules: true,
+        lastScannedAt: '2026-12-10T10:00:00.000Z',
+        scripts: [{ name: 'build', command: 'vite build' }],
+        gitStatus: {
+          isRepo: true,
+          branch: 'main',
+          ahead: 0,
+          behind: 2,
+          modified: 0,
+          staged: 0,
+          untracked: 0,
+          stashCount: 0,
+          detached: false,
+          clean: true,
+          summary: 'main ↓2'
+        }
+      },
+      {
+        id: 'p3',
+        name: 'plain',
+        path: 'C:\\A\\plain',
+        adapterType: 'make',
+        packageManager: 'make',
+        hasNodeModules: false,
+        lastScannedAt: '2026-12-10T10:00:00.000Z',
+        scripts: [],
+        gitStatus: null
+      }
+    ];
+
+    expect(summarizeGitProjects(projects)).toEqual({
+      reposCount: 2,
+      dirtyCount: 1,
+      aheadCount: 1,
+      behindCount: 1
+    });
+
+    const pipelines: PipelineDTO[] = [
+      {
+        id: 'pl-1',
+        projectId: 'p1',
+        name: 'CI',
+        description: 'Build',
+        createdAt: '2026-12-10T10:00:00.000Z',
+        updatedAt: '2026-12-10T10:00:00.000Z',
+        steps: []
+      }
+    ];
+    const tools: DetectedToolDTO[] = [
+      { id: 'vscode', name: 'VS Code', category: 'ide', executable: 'code', commandName: 'code' },
+      { id: 'claude', name: 'Claude Code', category: 'ai_cli', executable: 'claude', commandName: 'claude' },
+      { id: 'wt', name: 'Windows Terminal', category: 'terminal', executable: 'wt', commandName: 'wt' }
+    ];
+
+    const items = buildCommandPaletteItems({
+      projects,
+      selectedProject: projects[0],
+      pipelines,
+      detectedTools: tools
+    });
+    expect(items.some((i) => i.kind === 'pipeline')).toBe(true);
+    expect(items.some((i) => i.kind === 'project')).toBe(true);
+    expect(items.some((i) => i.kind === 'script')).toBe(true);
+    expect(items.some((i) => i.kind === 'tool' && i.toolId === 'claude')).toBe(true);
+    expect(items.some((i) => i.toolId === 'wt')).toBe(false);
+
+    expect(filterCommandPaletteItems(items, '').length).toBeGreaterThan(0);
+    expect(filterCommandPaletteItems(items, 'claude api')).toHaveLength(1);
+    expect(
+      buildCommandPaletteItems({
+        projects: [],
+        selectedProject: null,
+        pipelines: [{ ...pipelines[0] }],
+        detectedTools: []
+      })[0].subtitle
+    ).toContain('Projeto');
   });
 });

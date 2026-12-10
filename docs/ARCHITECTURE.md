@@ -42,8 +42,9 @@ nexus/
 │   │       └── NexusTuiApp.tsx # Cockpit TUI animado (4 abas, slash commands, console ao vivo)
 │   ├── main/
 │   │   ├── index.ts            # Ciclo de vida Electron, single-instance e multi-janela
-│   │   ├── adapters/           # Detectores/inspetores modulares por tipo de projeto
+│   │   ├── adapters/           # Detectores/inspetores modulares (Node, Cargo, Python, Go, Taskfile, Justfile, Makefile, Mise, Docker Compose)
 │   │   │   ├── types.ts
+│   │   │   ├── multiEcosystemAdapters.ts
 │   │   │   └── nodeAdapter.ts
 │   │   ├── creator/            # Criador de projetos, preflight, gerenciador de recursos e APIs ao vivo (npm/PyPI/Crates/Packagist/Go/NuGet/endoflife/gitignore/GitHub)
 │   │   │   ├── environmentManager.ts
@@ -54,13 +55,15 @@ nexus/
 │   │   ├── db/
 │   │   │   └── prisma.ts       # Singleton Prisma, path dev/empacotado e bootstrap SQL
 │   │   ├── engine/
-│   │   │   ├── envLoader.ts       # Carregador de perfis .env / .env.<perfil>
+│   │   │   ├── envLoader.ts       # Carregador em camadas (.env, .env.local, .env.<perfil>, findUp)
 │   │   │   ├── pipelineExporter.ts# Gerador de scripts exportáveis (.bat, .ps1, .sh)
-│   │   │   └── processRunner.ts   # Execução sequencial, hooks, dry-run e cancelamento
+│   │   │   ├── runnerEnv.ts       # Injeta node_modules/.bin no PATH e INIT_CWD
+│   │   │   └── processRunner.ts   # Execução sequencial, hooks, timeout, extraArgs, dry-run e cancelamento
 │   │   ├── ipc/
 │   │   │   └── registerHandlers.ts # Handlers IPC expostos ao preload
 │   │   ├── scanner/
-│   │   │   ├── workspaceScanner.ts # Scanner recursivo + persistência de ProjectCommand
+│   │   │   ├── gitStatusReader.ts # Leitura rápida de status Git em lote (porcelain v2 + retry index.lock)
+│   │   │   ├── workspaceScanner.ts # Scanner recursivo + monorepos + persistência de ProjectCommand
 │   │   │   └── dbSync.ts       # Engine de sincronização sob demanda (--sync)
 │   │   └── system/
 │   │       ├── cliManager.ts   # Registro/remoção do CLI no PATH (Windows) e ~/.local/bin (Linux)
@@ -80,6 +83,7 @@ nexus/
 │   │       ├── utils/
 │   │       │   └── cockpitViewModel.ts # Telemetria da Home, classificação/filtro de scripts e duração
 │   │       └── components/
+│   │           ├── CommandPaletteDialog.tsx # Busca rápida global (Ctrl+K)
 │   │           ├── HomeScreen.tsx  # Tela Inicial Command Launchpad (atalho por caminho, KPIs Bento, workspaces e arsenal)
 │   │           ├── TopBar.tsx
 │   │           ├── UpdateBanner.tsx # Aviso de atualização com adiar (24h / 7 dias) e atualizar
@@ -95,8 +99,11 @@ nexus/
 │   │           └── SettingsDialog.tsx
 │   └── shared/
 │       ├── cliArgs.ts          # Parser compartilhado de flags e subcomandos
+│       ├── commandArgs.ts      # Tokenização segura de argumentos, resolução de scripts e sugestões Levenshtein
 │       ├── creatorListUtils.ts # Filtros, ordenação, paginação e chaves .gitignore do Criador
 │       ├── designSystem.ts     # Tokens oficiais Stitch, avaliação de modelos e metadados visuais
+│       ├── externalToolCatalog.ts # Catálogo de IDEs, AI CLIs (modos Normal/YOLO/Resume) e terminais
+│       ├── logRingBuffer.ts    # Ring buffer e janela de scrollback para logs na TUI/GUI
 │       ├── projectCatalog.ts   # Catálogo progressivo de stacks, linguagens, DBs, ORMs e runtimes
 │       ├── toolRegistry.ts     # Catálogo de 16 ferramentas do sistema, SemVer e comandos de instalação/update
 │       └── types.ts            # DTOs e contrato NexusAPI compartilhados

@@ -1,5 +1,6 @@
 import type {
   DetectedToolDTO,
+  PipelineDTO,
   ScannedProject,
   WorkspaceHistoryDTO
 } from '../../../shared/types';
@@ -40,7 +41,9 @@ export function classifyScriptCategory(scriptName: string, command: string): Scr
   return SCRIPT_CATEGORY_META[category];
 }
 
-export function filterScriptsByQueryAndCategory<T extends { name: string; command: string }>(
+export function filterScriptsByQueryAndCategory<
+  T extends { name: string; command: string; source?: string; description?: string }
+>(
   scripts: T[],
   query: string,
   category: ScriptCategory | 'all'
@@ -56,9 +59,152 @@ export function filterScriptsByQueryAndCategory<T extends { name: string; comman
     if (!normalizedQuery) return true;
     return (
       script.name.toLowerCase().includes(normalizedQuery) ||
-      script.command.toLowerCase().includes(normalizedQuery)
+      script.command.toLowerCase().includes(normalizedQuery) ||
+      (script.source ?? '').toLowerCase().includes(normalizedQuery) ||
+      (script.description ?? '').toLowerCase().includes(normalizedQuery)
     );
   });
+}
+
+export type ScriptSortMode = 'default' | 'name-asc' | 'name-desc' | 'recent';
+
+export function sortProjectScripts<T extends { name: string }>(
+  scripts: T[],
+  mode: ScriptSortMode,
+  lastExecutedMap: Record<string, number> = {}
+): T[] {
+  if (mode === 'default') return scripts;
+  const copy = [...scripts];
+  if (mode === 'name-asc') {
+    return copy.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  if (mode === 'name-desc') {
+    return copy.sort((a, b) => b.name.localeCompare(a.name));
+  }
+  return copy.sort((a, b) => {
+    const timeDiff = (lastExecutedMap[b.name] ?? 0) - (lastExecutedMap[a.name] ?? 0);
+    if (timeDiff !== 0) return timeDiff;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+export interface GitSessionSummary {
+  reposCount: number;
+  dirtyCount: number;
+  aheadCount: number;
+  behindCount: number;
+}
+
+export function summarizeGitProjects(projects: ScannedProject[]): GitSessionSummary {
+  let reposCount = 0;
+  let dirtyCount = 0;
+  let aheadCount = 0;
+  let behindCount = 0;
+
+  for (const proj of projects) {
+    const git = proj.gitStatus;
+    if (!git?.isRepo) continue;
+    reposCount += 1;
+    if (!git.clean) dirtyCount += 1;
+    if (git.ahead > 0) aheadCount += 1;
+    if (git.behind > 0) behindCount += 1;
+  }
+
+  return { reposCount, dirtyCount, aheadCount, behindCount };
+}
+
+export interface CommandPaletteItem {
+  id: string;
+  kind: 'project' | 'script' | 'pipeline' | 'tool';
+  title: string;
+  subtitle: string;
+  badge: string;
+  projectId?: string;
+  scriptName?: string;
+  pipelineId?: string;
+  toolId?: string;
+  keywords: string;
+}
+
+export function buildCommandPaletteItems(input: {
+  projects: ScannedProject[];
+  selectedProject: ScannedProject | null;
+  pipelines: PipelineDTO[];
+  detectedTools: DetectedToolDTO[];
+}): CommandPaletteItem[] {
+  const items: CommandPaletteItem[] = [];
+
+  for (const pl of input.pipelines) {
+    items.push({
+      id: `pipeline:${pl.id}`,
+      kind: 'pipeline',
+      title: pl.name,
+      subtitle: `${pl.steps.length} etapa(s) · ${input.selectedProject?.name ?? 'Projeto'}`,
+      badge: 'Pipeline',
+      pipelineId: pl.id,
+      keywords: `${pl.name} ${pl.description} pipeline`
+    });
+  }
+
+  for (const proj of input.projects) {
+    items.push({
+      id: `project:${proj.id}`,
+      kind: 'project',
+      title: proj.name,
+      subtitle: proj.path,
+      badge: proj.packageManager,
+      projectId: proj.id,
+      keywords: `${proj.name} ${proj.path} ${proj.packageManager} projeto`
+    });
+
+    for (const sc of proj.scripts) {
+      items.push({
+        id: `script:${proj.id}:${sc.name}`,
+        kind: 'script',
+        title: `${sc.name}`,
+        subtitle: `${proj.name} · ${sc.command}`,
+        badge: sc.source ?? proj.packageManager,
+        projectId: proj.id,
+        scriptName: sc.name,
+        keywords: `${sc.name} ${sc.command} ${proj.name} ${sc.source ?? ''}`
+      });
+    }
+  }
+
+  if (input.selectedProject) {
+    for (const tool of input.detectedTools) {
+      if (tool.category === 'terminal') continue;
+      items.push({
+        id: `tool:${tool.id}`,
+        kind: 'tool',
+        title: `Abrir ${input.selectedProject.name} em ${tool.name}`,
+        subtitle: tool.executable,
+        badge: tool.category === 'ide' ? 'IDE' : 'IA CLI',
+        toolId: tool.id,
+        keywords: `${tool.name} ${tool.commandName} ${input.selectedProject.name} abrir`
+      });
+    }
+  }
+
+  return items;
+}
+
+export function filterCommandPaletteItems(
+  items: CommandPaletteItem[],
+  query: string,
+  limit = 25
+): CommandPaletteItem[] {
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    return items.slice(0, limit);
+  }
+  const tokens = q.split(/\s+/).filter(Boolean);
+  return items
+    .filter((item) => {
+      const hay = `${item.title} ${item.subtitle} ${item.badge} ${item.keywords}`.toLowerCase();
+      return tokens.every((tok) => hay.includes(tok));
+    })
+    .slice(0, limit);
 }
 
 export interface HomeTelemetrySummary {

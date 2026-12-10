@@ -68,6 +68,9 @@ interface NexusState {
   activeStepStatuses: StepStatusEvent[];
   logs: RunLogEvent[];
   consoleExpanded: boolean;
+  lastExecutedAtByKey: Record<string, number>;
+  lastRunAction: (() => Promise<void>) | null;
+  commandPaletteOpen: boolean;
 
   initApp: () => Promise<void>;
   applyLaunchOptions: (options: CliLaunchOptions) => Promise<void>;
@@ -113,8 +116,10 @@ interface NexusState {
   runScriptsBatch: (project: ScannedProject, scripts: string[]) => Promise<void>;
   runPipeline: (pipelineId: string, options?: RunExecutionOptions) => Promise<void>;
   cancelActiveRun: () => Promise<void>;
+  restartLastRun: () => Promise<void>;
   clearLogs: () => void;
   setConsoleExpanded: (expanded: boolean) => void;
+  setCommandPaletteOpen: (open: boolean) => void;
 
   handleScanProgress: (event: ScanProgressEvent) => void;
   handleRunLog: (event: RunLogEvent) => void;
@@ -180,6 +185,9 @@ export const useNexusStore = create<NexusState>((set, get) => ({
   activeStepStatuses: [],
   logs: [],
   consoleExpanded: false,
+  lastExecutedAtByKey: {},
+  lastRunAction: null,
+  commandPaletteOpen: false,
 
   initApp: async () => {
     const [
@@ -528,30 +536,74 @@ export const useNexusStore = create<NexusState>((set, get) => ({
   },
 
   runSingleScript: async (project, scriptName, options) => {
-    set({ logs: [], activeStepStatuses: [], consoleExpanded: true });
-    await window.nexus.runScript({
-      projectId: project.id,
-      projectPath: project.path,
-      packageManager: project.packageManager,
-      scriptName,
-      ...options
-    });
+    const scriptMeta = project.scripts.find((s) => s.name === scriptName);
+    const execAction = async () => {
+      set((state) => ({
+        logs: [],
+        activeStepStatuses: [],
+        consoleExpanded: true,
+        lastExecutedAtByKey: {
+          ...state.lastExecutedAtByKey,
+          [`${project.id}:${scriptName}`]: Date.now()
+        }
+      }));
+      await window.nexus.runScript({
+        projectId: project.id,
+        projectPath: project.path,
+        packageManager: project.packageManager,
+        scriptName,
+        rawCommand: scriptMeta?.command,
+        source: scriptMeta?.source,
+        ...options
+      });
+    };
+    set({ lastRunAction: execAction });
+    await execAction();
   },
 
   runScriptsBatch: async (project, scripts) => {
     if (scripts.length === 0) return;
-    set({ logs: [], activeStepStatuses: [], consoleExpanded: true });
-    await window.nexus.runScriptsBatch({
-      projectId: project.id,
-      projectPath: project.path,
-      packageManager: project.packageManager,
-      scripts
-    });
+    const scriptMap = new Map(project.scripts.map((s) => [s.name, s]));
+    const execAction = async () => {
+      const now = Date.now();
+      set((state) => {
+        const nextTimes = { ...state.lastExecutedAtByKey };
+        for (const name of scripts) {
+          nextTimes[`${project.id}:${name}`] = now;
+        }
+        return {
+          logs: [],
+          activeStepStatuses: [],
+          consoleExpanded: true,
+          lastExecutedAtByKey: nextTimes
+        };
+      });
+      await window.nexus.runScriptsBatch({
+        projectId: project.id,
+        projectPath: project.path,
+        packageManager: project.packageManager,
+        scripts,
+        items: scripts.map((name) => {
+          const meta = scriptMap.get(name);
+          return {
+            name,
+            command: meta?.command,
+            source: meta?.source
+          };
+        })
+      });
+    };
+    set({ lastRunAction: execAction });
+    await execAction();
   },
 
   runPipeline: async (pipelineId, options) => {
-    set({ logs: [], activeStepStatuses: [], consoleExpanded: true });
-    await window.nexus.runPipeline(pipelineId, options);
+    const execAction = async () => {
+      set({ logs: [], activeStepStatuses: [], consoleExpanded: true });
+      await window.nexus.runPipeline(pipelineId, options);
+    };
+    set({ lastRunAction: execAction });
+    await execAction();
   },
 
   cancelActiveRun: async () => {
@@ -561,9 +613,22 @@ export const useNexusStore = create<NexusState>((set, get) => ({
     }
   },
 
+  restartLastRun: async () => {
+    const action = get().lastRunAction;
+    if (!action) return;
+    const current = get().activeRun;
+    if (current?.status === 'running') {
+      await window.nexus.cancelRun(current.runId);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    await action();
+  },
+
   clearLogs: () => set({ logs: [] }),
 
   setConsoleExpanded: (expanded) => set({ consoleExpanded: expanded }),
+
+  setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 
   handleScanProgress: (event) => {
     set({ scanProgress: event });

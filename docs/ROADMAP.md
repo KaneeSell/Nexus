@@ -24,9 +24,9 @@
 - [ ] Terminal interativo completo (`xterm.js` + `node-pty`) preservando cores ANSI e prompts `y/n`
 
 ### Fase 3 — Multi-ecossistema e Monitoramento
-- [ ] Novos adaptadores em `src/main/adapters/`: `DockerComposeAdapter`, `MakefileAdapter`, `CargoAdapter` (Rust), `PyProjectAdapter` (Python)
+- [x] Novos adaptadores em `src/main/adapters/`: `DockerComposeAdapter`, `MakefileAdapter`, `CargoAdapter` (Rust), `PyProjectAdapter` (Python), além de `GoModAdapter`, `TaskfileAdapter`, `JustfileAdapter` e `MiseTomlAdapter`
 - [ ] Painel de Processos e Portas ativas (`:3000`, `:5173`, etc.) com uso de CPU/RAM e botão para encerrar porta travada
-- [ ] Visão geral de Git em lote para todos os projetos da pasta (branch, alterações pendentes, commits atrás/à frente e ações rápidas)
+- [x] Visão geral de Git em lote para todos os projetos da pasta (branch, alterações pendentes, commits atrás/à frente e resumo na Sidebar e Home)
 - [ ] Workspaces virtuais multi-repo (agrupar `api` + `web` + `worker` de pastas diferentes e iniciar todos juntos)
 - [ ] Editor visual de arquivos `.env` com valores mascarados e alternância rápida de perfis
 - [ ] Analisador de espaço de `node_modules` com limpeza segura para projetos inativos

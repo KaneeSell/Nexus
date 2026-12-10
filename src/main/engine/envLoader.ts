@@ -3,7 +3,21 @@ import path from 'path';
 
 export interface LoadedEnvProfile {
   loadedFile: string | null;
+  loadedFiles: string[];
   vars: Record<string, string>;
+}
+
+export interface LoadEnvProfileOptions {
+  findUp?: boolean;
+  stopAtDir?: string;
+}
+
+function stripInlineComment(rawValue: string): string {
+  const hashIndex = rawValue.indexOf(' #');
+  if (hashIndex >= 0) {
+    return rawValue.slice(0, hashIndex).trim();
+  }
+  return rawValue;
 }
 
 function parseDotEnvContent(content: string): Record<string, string> {
@@ -26,6 +40,8 @@ function parseDotEnvContent(content: string): Record<string, string> {
       (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
     ) {
       value = value.slice(1, -1);
+    } else {
+      value = stripInlineComment(value);
     }
 
     vars[key] = value;
@@ -34,31 +50,73 @@ function parseDotEnvContent(content: string): Record<string, string> {
   return vars;
 }
 
+function collectAncestorEnvFiles(projectPath: string, stopAtDir?: string): string[] {
+  const resolvedProject = path.resolve(projectPath);
+  const resolvedStop = stopAtDir ? path.resolve(stopAtDir) : null;
+  const ancestors: string[] = [];
+  let cursor = path.dirname(resolvedProject);
+
+  while (cursor && cursor !== path.dirname(cursor)) {
+    const envPath = path.join(cursor, '.env');
+    if (fs.existsSync(envPath)) {
+      ancestors.push(envPath);
+    }
+    if (resolvedStop && cursor === resolvedStop) {
+      break;
+    }
+    cursor = path.dirname(cursor);
+  }
+
+  return ancestors.reverse();
+}
+
 export function loadEnvProfile(
   projectPath: string,
-  envProfile?: string | null
+  envProfile?: string | null,
+  options?: LoadEnvProfileOptions
 ): LoadedEnvProfile {
   if (!envProfile || !envProfile.trim()) {
-    return { loadedFile: null, vars: {} };
+    return { loadedFile: null, loadedFiles: [], vars: {} };
   }
 
   const profileName = envProfile.trim();
-  const candidates = [`.env.${profileName}`, '.env'];
+  const mergedVars: Record<string, string> = {};
+  const loadedFiles: string[] = [];
 
-  for (const fileName of candidates) {
-    const fullPath = path.join(projectPath, fileName);
-    if (fs.existsSync(fullPath)) {
+  if (options?.findUp) {
+    for (const ancestorFile of collectAncestorEnvFiles(projectPath, options.stopAtDir)) {
       try {
-        const content = fs.readFileSync(fullPath, 'utf-8');
-        return {
-          loadedFile: fileName,
-          vars: parseDotEnvContent(content)
-        };
+        const content = fs.readFileSync(ancestorFile, 'utf-8');
+        Object.assign(mergedVars, parseDotEnvContent(content));
+        loadedFiles.push(path.relative(projectPath, ancestorFile));
       } catch {
-        return { loadedFile: null, vars: {} };
+        // ignore unreadable ancestor .env
       }
     }
   }
 
-  return { loadedFile: null, vars: {} };
+  const orderedNames = ['.env'];
+  if (profileName.toLowerCase() !== 'test') {
+    orderedNames.push('.env.local');
+  }
+  orderedNames.push(`.env.${profileName}`);
+  orderedNames.push(`.env.${profileName}.local`);
+
+  for (const fileName of orderedNames) {
+    const fullPath = path.join(projectPath, fileName);
+    if (!fs.existsSync(fullPath)) continue;
+    try {
+      const content = fs.readFileSync(fullPath, 'utf-8');
+      Object.assign(mergedVars, parseDotEnvContent(content));
+      loadedFiles.push(fileName);
+    } catch {
+      // ignore unreadable layer
+    }
+  }
+
+  return {
+    loadedFile: loadedFiles.length > 0 ? loadedFiles[loadedFiles.length - 1] : null,
+    loadedFiles,
+    vars: mergedVars
+  };
 }

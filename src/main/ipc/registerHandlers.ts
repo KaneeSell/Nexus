@@ -1,16 +1,19 @@
 import fs from 'fs';
 import path from 'path';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { isDirectCommandSource } from '../../shared/commandArgs';
 import type {
   CliLaunchOptions,
   CreateProjectInput,
   CreateProjectProgressEvent,
   ExecutionRunDTO,
   OnErrorAction,
+  OpenWithToolOptions,
   PackageManager,
   PipelineDTO,
   PipelineExportFormat,
   PipelineExportOptions,
+  ProjectToolManager,
   RunExecutionOptions,
   RunScriptsBatchInput,
   RunStatus,
@@ -387,10 +390,13 @@ export function registerIpcHandlers(
       input: {
         projectId: string;
         projectPath: string;
-        packageManager: PackageManager;
+        packageManager: ProjectToolManager;
         scriptName: string;
+        rawCommand?: string;
+        source?: string;
       } & RunExecutionOptions
     ) => {
+      const direct = isDirectCommandSource(input.source) && Boolean(input.rawCommand);
       const runId = await runner.startExecution({
         projectId: input.projectId,
         projectPath: input.projectPath,
@@ -400,14 +406,16 @@ export function registerIpcHandlers(
         steps: [
           {
             name: input.scriptName,
-            kind: 'script',
-            command: input.scriptName,
+            kind: direct ? 'command' : 'script',
+            command: direct ? (input.rawCommand as string) : input.scriptName,
+            source: input.source,
             onErrorAction: 'stop'
           }
         ],
         continueOnError: input.continueOnError,
         dryRun: input.dryRun,
         envProfile: input.envProfile,
+        extraArgs: input.extraArgs,
         callbacks
       });
       return { runId };
@@ -415,12 +423,18 @@ export function registerIpcHandlers(
   );
 
   ipcMain.handle('runner:runScriptsBatch', async (_event, input: RunScriptsBatchInput) => {
-    const steps: ExecutableStep[] = input.scripts.map((scriptName) => ({
-      name: scriptName,
-      kind: 'script',
-      command: scriptName,
-      onErrorAction: 'stop'
-    }));
+    const itemMap = new Map((input.items ?? []).map((item) => [item.name, item]));
+    const steps: ExecutableStep[] = input.scripts.map((scriptName) => {
+      const meta = itemMap.get(scriptName);
+      const direct = isDirectCommandSource(meta?.source) && Boolean(meta?.command);
+      return {
+        name: scriptName,
+        kind: direct ? 'command' : 'script',
+        command: direct ? (meta?.command as string) : scriptName,
+        source: meta?.source,
+        onErrorAction: 'stop'
+      };
+    });
 
     const runId = await runner.startExecution({
       projectId: input.projectId,
@@ -432,6 +446,7 @@ export function registerIpcHandlers(
       continueOnError: input.continueOnError,
       dryRun: input.dryRun,
       envProfile: input.envProfile,
+      extraArgs: input.extraArgs,
       callbacks
     });
     return { runId };
@@ -528,9 +543,12 @@ export function registerIpcHandlers(
     return detectInstalledTools(Boolean(refresh));
   });
 
-  ipcMain.handle('system:openWithTool', async (_event, toolId: string, targetPath: string) => {
-    await openWithTool(toolId, targetPath);
-  });
+  ipcMain.handle(
+    'system:openWithTool',
+    async (_event, toolId: string, targetPath: string, options?: OpenWithToolOptions) => {
+      await openWithTool(toolId, targetPath, options);
+    }
+  );
 
   ipcMain.handle('settings:get', async (_event, key: string) => {
     const prisma = getPrisma();

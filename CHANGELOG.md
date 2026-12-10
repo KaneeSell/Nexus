@@ -4,6 +4,25 @@ Todas as mudanças notáveis do **Nexus** são documentadas neste arquivo seguin
 
 ## [Unreleased]
 
+### Adicionado
+- **Adapters Multi-Ecossistema e Suporte a Monorepos (`multiEcosystemAdapters.ts` + `workspaceScanner.ts`):**
+  - Novos adaptadores para `Cargo.toml` (Rust), `pyproject.toml` (`uv`/`poetry`/`pip`), `go.mod` (Go), `Taskfile.yml`, `justfile`, `Makefile`, `mise.toml` e `docker-compose.yml` (`up`, `down`, `ps`, `up:<svc>`, `logs:<svc>`), além de coleta suplementar no mesmo diretório e descoberta de sub-pacotes em monorepos (`workspaces`, `pnpm-workspace.yaml`, `turbo.json`, `nx.json`).
+- **Telemetria Git em Lote (`gitStatusReader.ts` + `ProjectSidebar.tsx` + `HomeScreen.tsx` + `App.tsx`):**
+  - Leitura assíncrona não-bloqueante (`git status --porcelain=v2 --branch --show-stash` com pool de concorrência e retry para `index.lock`) exibindo branch, commits à frente/atrás, alterações pendentes e stash na barra lateral, header do projeto e resumo da Home.
+- **Catálogo Expandido de AI CLIs, Modos `Normal | YOLO | Retomar` e Detecção de Contexto (`externalToolCatalog.ts` + `toolDetector.ts`):**
+  - Novas AI CLIs (`cline`, `droid`, `kilo`, `amp`, `cn`/Continue, `goose`, `hermes`) e terminais (`alacritty`, `wezterm`), `linuxPaths` padrão (`~/.local/bin`, `~/.npm-global/bin`, `~/.cargo/bin`), caminhos Python Windows para `aider`, injeção automática de `CLAUDE_CODE_GIT_BASH_PATH` e correção de argumentos para `gnome-terminal`/`konsole`.
+  - Menu `IA (N)` no cockpit e comando `/open <app> [--yolo|--resume]` na TUI com suporte a modo autônomo e retomada de sessão, além de badge de arquivos de instruções de IA (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `OPENCODE.md`, `.cursorrules`).
+- **Produtividade Desktop & TUI:**
+  - **Command Palette Global (`Ctrl+K`)** em `CommandPaletteDialog.tsx` para buscar e executar projetos, scripts, pipelines e ferramentas.
+  - **Rodar com Opções** em `ScriptsTab.tsx` (flags/argumentos extras via `splitCommandLine` + perfil `.env` com preview do comando resolvido), ordenação (`Padrão`, `A–Z`, `Z–A`, `Recentes`) e cópia do comando completo.
+  - **Botão Reiniciar** em 1 clique, filtros por stream (`stdout`/`stderr`/`system`), busca nos logs, timestamps opcionais, trava de auto-scroll e alturas ajustáveis no `RunnerConsole.tsx`.
+  - **Ring Buffer, Scrollback (`[` / `]` / `PageUp` / `PageDown`) e Modo Zoom (`z`)** no console ao vivo da TUI (`NexusTuiApp.tsx`), além de sugestões por distância de Levenshtein em `nexus run` / `nexus export`.
+
+### Melhorado
+- **Motor de Execução e `.env` (`envLoader.ts` + `runnerEnv.ts` + `processRunner.ts`):**
+  - Carregamento em camadas (`.env` -> `.env.local` -> `.env.<perfil>` -> `.env.<perfil>.local`) com suporte opcional a `findUp` e comentários inline.
+  - Injeção automática de `node_modules/.bin` no `PATH` e `INIT_CWD` no ambiente dos processos filhos, além de `workingDir` e `timeoutMs` por etapa.
+
 ## [0.9.1] - 2026-12-10
 
 ### Corrigido

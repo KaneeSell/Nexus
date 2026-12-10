@@ -45,7 +45,8 @@ const nexusApi: NexusAPI = {
   openInExplorer: (targetPath) => ipcRenderer.invoke('system:openInExplorer', targetPath),
   openInTerminal: (targetPath) => ipcRenderer.invoke('system:openInTerminal', targetPath),
   getDetectedTools: (refresh) => ipcRenderer.invoke('system:getDetectedTools', refresh),
-  openWithTool: (toolId, targetPath) => ipcRenderer.invoke('system:openWithTool', toolId, targetPath),
+  openWithTool: (toolId, targetPath, options) =>
+    ipcRenderer.invoke('system:openWithTool', toolId, targetPath, options),
 
   getSetting: (key) => ipcRenderer.invoke('settings:get', key),
   setSetting: (key, value) => ipcRenderer.invoke('settings:set', key, value),

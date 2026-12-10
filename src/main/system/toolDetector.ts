@@ -1,222 +1,16 @@
 import { execFile, spawn } from 'child_process';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
-import type { DetectedToolDTO, ExternalToolCategory } from '../../shared/types';
-
-interface ToolCandidate {
-  id: string;
-  name: string;
-  category: ExternalToolCategory;
-  commands: string[];
-  commandName: string;
-  windowsPaths?: () => string[];
-  linuxPaths?: () => string[];
-}
-
-function getLocalAppData(): string {
-  return process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-}
-
-function getAppData(): string {
-  return process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-}
-
-function getProgramFiles(): string {
-  return process.env.ProgramFiles || 'C:\\Program Files';
-}
-
-const TOOL_CATALOG: ToolCandidate[] = [
-  {
-    id: 'vscode',
-    name: 'VS Code',
-    category: 'ide',
-    commands: process.platform === 'win32' ? ['code.cmd', 'code'] : ['code'],
-    commandName: 'code',
-    windowsPaths: () => [
-      path.join(getLocalAppData(), 'Programs', 'Microsoft VS Code', 'bin', 'code.cmd'),
-      path.join(getLocalAppData(), 'Programs', 'Microsoft VS Code', 'Code.exe'),
-      path.join(getProgramFiles(), 'Microsoft VS Code', 'Code.exe')
-    ]
-  },
-  {
-    id: 'antigravity',
-    name: 'Antigravity',
-    category: 'ide',
-    commands: process.platform === 'win32' ? ['antigravity.cmd', 'antigravity', 'agy'] : ['antigravity', 'agy'],
-    commandName: 'antigravity',
-    windowsPaths: () => [
-      path.join(getLocalAppData(), 'Programs', 'antigravity', 'Antigravity.exe'),
-      path.join(getLocalAppData(), 'Programs', 'Antigravity', 'Antigravity.exe'),
-      path.join(getProgramFiles(), 'Antigravity', 'Antigravity.exe')
-    ]
-  },
-  {
-    id: 'cursor',
-    name: 'Cursor',
-    category: 'ide',
-    commands: process.platform === 'win32' ? ['cursor.cmd', 'cursor'] : ['cursor'],
-    commandName: 'cursor',
-    windowsPaths: () => [
-      path.join(getLocalAppData(), 'Programs', 'cursor', 'Cursor.exe'),
-      path.join(getLocalAppData(), 'Programs', 'Cursor', 'Cursor.exe')
-    ]
-  },
-  {
-    id: 'windsurf',
-    name: 'Windsurf',
-    category: 'ide',
-    commands: process.platform === 'win32' ? ['windsurf.cmd', 'windsurf'] : ['windsurf'],
-    commandName: 'windsurf',
-    windowsPaths: () => [
-      path.join(getLocalAppData(), 'Programs', 'Windsurf', 'Windsurf.exe')
-    ]
-  },
-  {
-    id: 'zed',
-    name: 'Zed',
-    category: 'ide',
-    commands: ['zed'],
-    commandName: 'zed',
-    windowsPaths: () => [
-      path.join(getLocalAppData(), 'Programs', 'Zed', 'Zed.exe')
-    ]
-  },
-  {
-    id: 'webstorm',
-    name: 'WebStorm',
-    category: 'ide',
-    commands: process.platform === 'win32' ? ['webstorm64.exe', 'webstorm'] : ['webstorm'],
-    commandName: 'webstorm'
-  },
-  {
-    id: 'claude',
-    name: 'Claude Code',
-    category: 'ai_cli',
-    commands: ['claude'],
-    commandName: 'claude',
-    windowsPaths: () => [
-      path.join(os.homedir(), '.local', 'bin', 'claude.exe'),
-      path.join(getAppData(), 'npm', 'claude.cmd')
-    ]
-  },
-  {
-    id: 'gemini',
-    name: 'Gemini CLI',
-    category: 'ai_cli',
-    commands: process.platform === 'win32' ? ['gemini.cmd', 'gemini'] : ['gemini'],
-    commandName: 'gemini',
-    windowsPaths: () => [
-      path.join(getAppData(), 'npm', 'gemini.cmd')
-    ]
-  },
-  {
-    id: 'codex',
-    name: 'Codex CLI',
-    category: 'ai_cli',
-    commands: ['codex'],
-    commandName: 'codex',
-    windowsPaths: () => [
-      path.join(getLocalAppData(), 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe'),
-      path.join(getAppData(), 'npm', 'codex.cmd')
-    ]
-  },
-  {
-    id: 'copilot',
-    name: 'GitHub Copilot CLI',
-    category: 'ai_cli',
-    commands: ['copilot'],
-    commandName: 'copilot',
-    windowsPaths: () => [
-      path.join(getLocalAppData(), 'GitHubCopilotCLI', 'copilot.exe')
-    ]
-  },
-  {
-    id: 'aider',
-    name: 'Aider',
-    category: 'ai_cli',
-    commands: ['aider'],
-    commandName: 'aider'
-  },
-  {
-    id: 'opencode',
-    name: 'OpenCode',
-    category: 'ai_cli',
-    commands: ['opencode'],
-    commandName: 'opencode'
-  },
-  {
-    id: 'qwen',
-    name: 'Qwen Code',
-    category: 'ai_cli',
-    commands: ['qwen'],
-    commandName: 'qwen'
-  },
-  {
-    id: 'wt',
-    name: 'Windows Terminal',
-    category: 'terminal',
-    commands: ['wt.exe', 'wt'],
-    commandName: 'wt',
-    windowsPaths: () => [
-      path.join(getLocalAppData(), 'Microsoft', 'WindowsApps', 'wt.exe')
-    ]
-  },
-  {
-    id: 'pwsh',
-    name: 'PowerShell 7',
-    category: 'terminal',
-    commands: ['pwsh.exe', 'pwsh'],
-    commandName: 'pwsh'
-  },
-  {
-    id: 'powershell',
-    name: 'Windows PowerShell',
-    category: 'terminal',
-    commands: ['powershell.exe'],
-    commandName: 'powershell',
-    windowsPaths: () => [
-      path.join(
-        process.env.SystemRoot || 'C:\\Windows',
-        'System32',
-        'WindowsPowerShell',
-        'v1.0',
-        'powershell.exe'
-      )
-    ]
-  },
-  {
-    id: 'cmd',
-    name: 'Prompt de Comando (CMD)',
-    category: 'terminal',
-    commands: ['cmd.exe'],
-    commandName: 'cmd',
-    windowsPaths: () => [
-      path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe')
-    ]
-  },
-  {
-    id: 'gnome-terminal',
-    name: 'GNOME Terminal',
-    category: 'terminal',
-    commands: ['gnome-terminal'],
-    commandName: 'gnome-terminal'
-  },
-  {
-    id: 'konsole',
-    name: 'Konsole',
-    category: 'terminal',
-    commands: ['konsole'],
-    commandName: 'konsole'
-  },
-  {
-    id: 'x-terminal-emulator',
-    name: 'Terminal do Sistema',
-    category: 'terminal',
-    commands: ['x-terminal-emulator'],
-    commandName: 'x-terminal-emulator'
-  }
-];
+import {
+  buildAiCliLaunchCommand,
+  buildLinuxTerminalArgs,
+  createToolPathContext,
+  EXTERNAL_TOOL_CATALOG,
+  findExistingPath,
+  getDefaultWindowsGitBashCandidates,
+  type ExternalToolCatalogItem
+} from '../../shared/externalToolCatalog';
+import type { DetectedToolDTO, OpenWithToolOptions } from '../../shared/types';
 
 let cachedTools: DetectedToolDTO[] | null = null;
 
@@ -237,48 +31,42 @@ function resolveInPath(command: string): Promise<string | null> {
   });
 }
 
-async function detectCandidate(candidate: ToolCandidate): Promise<DetectedToolDTO | null> {
-  if (process.platform === 'win32' && candidate.windowsPaths) {
-    for (const p of candidate.windowsPaths()) {
+function toDetectedToolDTO(candidate: ExternalToolCatalogItem, executable: string): DetectedToolDTO {
+  return {
+    id: candidate.id,
+    name: candidate.name,
+    category: candidate.category,
+    executable,
+    commandName: candidate.commandName,
+    supportsYolo: Boolean(candidate.yoloFlag),
+    supportsResume: Boolean(candidate.resumeArgs)
+  };
+}
+
+async function detectCandidate(candidate: ExternalToolCatalogItem): Promise<DetectedToolDTO | null> {
+  const ctx = createToolPathContext();
+
+  if (process.platform === 'win32' && candidate.getWindowsPaths) {
+    for (const p of candidate.getWindowsPaths(ctx)) {
       if (fs.existsSync(p)) {
-        return {
-          id: candidate.id,
-          name: candidate.name,
-          category: candidate.category,
-          executable: p,
-          commandName: candidate.commandName
-        };
+        return toDetectedToolDTO(candidate, p);
       }
     }
   }
 
-  if (process.platform === 'linux' && candidate.linuxPaths) {
-    for (const p of candidate.linuxPaths()) {
+  if (process.platform === 'linux' && candidate.getLinuxPaths) {
+    for (const p of candidate.getLinuxPaths(ctx)) {
       if (fs.existsSync(p)) {
-        return {
-          id: candidate.id,
-          name: candidate.name,
-          category: candidate.category,
-          executable: p,
-          commandName: candidate.commandName
-        };
+        return toDetectedToolDTO(candidate, p);
       }
     }
   }
 
-  for (const cmd of candidate.commands) {
-    if (process.platform !== 'win32' && (cmd.endsWith('.exe') || cmd.endsWith('.cmd'))) {
-      continue;
-    }
+  const commands = process.platform === 'win32' ? candidate.commandsWin : candidate.commandsPosix;
+  for (const cmd of commands) {
     const found = await resolveInPath(cmd);
     if (found) {
-      return {
-        id: candidate.id,
-        name: candidate.name,
-        category: candidate.category,
-        executable: found,
-        commandName: candidate.commandName
-      };
+      return toDetectedToolDTO(candidate, found);
     }
   }
 
@@ -290,7 +78,7 @@ export async function detectInstalledTools(forceRefresh = false): Promise<Detect
     return cachedTools;
   }
 
-  const results = await Promise.all(TOOL_CATALOG.map((candidate) => detectCandidate(candidate)));
+  const results = await Promise.all(EXTERNAL_TOOL_CATALOG.map((candidate) => detectCandidate(candidate)));
   cachedTools = results.filter((item): item is DetectedToolDTO => item !== null);
   return cachedTools;
 }
@@ -299,19 +87,24 @@ function spawnDetached(
   command: string,
   args: string[],
   cwd: string,
-  useShell = false
+  extraEnv?: Record<string, string>
 ): void {
   const child = spawn(command, args, {
     cwd,
-    shell: useShell,
+    shell: false,
     detached: true,
     stdio: 'ignore',
-    windowsHide: false
+    windowsHide: false,
+    env: extraEnv ? { ...process.env, ...extraEnv } : process.env
   });
   child.unref();
 }
 
-export async function openTerminalAt(targetPath: string, initialCommand?: string): Promise<void> {
+export async function openTerminalAt(
+  targetPath: string,
+  initialCommand?: string,
+  extraEnv?: Record<string, string>
+): Promise<void> {
   const resolved = path.resolve(targetPath);
   if (!fs.existsSync(resolved)) {
     throw new Error(`Diretório não encontrado: ${resolved}`);
@@ -325,25 +118,29 @@ export async function openTerminalAt(targetPath: string, initialCommand?: string
       const wtArgs = initialCommand
         ? ['-d', resolved, 'cmd.exe', '/k', initialCommand]
         : ['-d', resolved];
-      spawnDetached(wt.executable, wtArgs, resolved, false);
+      spawnDetached(wt.executable, wtArgs, resolved, extraEnv);
       return;
     }
 
     const cmdArgs = initialCommand
       ? ['/c', 'start', '""', 'cmd.exe', '/k', initialCommand]
       : ['/c', 'start', '""', 'cmd.exe'];
-    spawnDetached('cmd.exe', cmdArgs, resolved, false);
+    spawnDetached('cmd.exe', cmdArgs, resolved, extraEnv);
     return;
   }
 
   const linuxTerm = tools.find((t) => t.category === 'terminal');
   if (linuxTerm) {
-    const termArgs = initialCommand ? ['-e', 'bash', '-lc', `${initialCommand}; exec bash`] : [];
-    spawnDetached(linuxTerm.executable, termArgs, resolved, false);
+    const termArgs = buildLinuxTerminalArgs(linuxTerm.id, resolved, initialCommand);
+    spawnDetached(linuxTerm.executable, termArgs, resolved, extraEnv);
   }
 }
 
-export async function openWithTool(toolId: string, targetPath: string): Promise<void> {
+export async function openWithTool(
+  toolId: string,
+  targetPath: string,
+  options?: OpenWithToolOptions
+): Promise<void> {
   const resolved = path.resolve(targetPath);
   if (!fs.existsSync(resolved)) {
     throw new Error(`Diretório não encontrado: ${resolved}`);
@@ -359,34 +156,58 @@ export async function openWithTool(toolId: string, targetPath: string): Promise<
     const lower = tool.executable.toLowerCase();
     const isScriptShim = lower.endsWith('.cmd') || lower.endsWith('.bat') || lower.endsWith('.ps1');
     if (isScriptShim) {
-      spawnDetached('cmd.exe', ['/d', '/c', 'call', tool.executable, resolved], resolved, false);
+      spawnDetached('cmd.exe', ['/d', '/c', 'call', tool.executable, resolved], resolved);
     } else {
-      spawnDetached(tool.executable, [resolved], resolved, false);
+      spawnDetached(tool.executable, [resolved], resolved);
     }
     return;
   }
 
   if (tool.category === 'ai_cli') {
-    const cmdToRun =
+    const commandToken =
       process.platform === 'win32' && tool.executable.toLowerCase().endsWith('.cmd')
         ? `"${tool.executable}"`
         : tool.commandName;
-    await openTerminalAt(resolved, cmdToRun);
+
+    const cmdToRun = buildAiCliLaunchCommand({
+      toolId: tool.id,
+      commandToken,
+      mode: options?.mode,
+      cwd: resolved
+    });
+
+    const extraEnv: Record<string, string> = {};
+    if (
+      process.platform === 'win32' &&
+      tool.id === 'claude' &&
+      !process.env.CLAUDE_CODE_GIT_BASH_PATH
+    ) {
+      const gitBash = findExistingPath(getDefaultWindowsGitBashCandidates(), fs.existsSync);
+      if (gitBash) {
+        extraEnv.CLAUDE_CODE_GIT_BASH_PATH = gitBash;
+      }
+    }
+
+    await openTerminalAt(
+      resolved,
+      cmdToRun,
+      Object.keys(extraEnv).length > 0 ? extraEnv : undefined
+    );
     return;
   }
 
   if (tool.id === 'wt') {
-    spawnDetached(tool.executable, ['-d', resolved], resolved, false);
+    spawnDetached(tool.executable, ['-d', resolved], resolved);
     return;
   }
 
   if (tool.id === 'pwsh' || tool.id === 'powershell') {
-    spawnDetached('cmd.exe', ['/c', 'start', '""', tool.executable, '-NoExit'], resolved, false);
+    spawnDetached('cmd.exe', ['/c', 'start', '""', tool.executable, '-NoExit'], resolved);
     return;
   }
 
   if (tool.id === 'cmd') {
-    spawnDetached('cmd.exe', ['/c', 'start', '""', 'cmd.exe'], resolved, false);
+    spawnDetached('cmd.exe', ['/c', 'start', '""', 'cmd.exe'], resolved);
     return;
   }
 

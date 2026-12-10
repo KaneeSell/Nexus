@@ -11,6 +11,7 @@ import {
   shouldLaunchTui,
   type ParsedCliArgs
 } from '../shared/cliArgs';
+import { isDirectCommandSource, suggestClosestTargets } from '../shared/commandArgs';
 import { getNexusVersion } from '../shared/version';
 import type {
   CliLaunchOptions,
@@ -18,6 +19,7 @@ import type {
   PackageManager,
   PipelineExportFormat,
   PipelineExportOptions,
+  ProjectToolManager,
   ScannedProject,
   StepKind
 } from '../shared/types';
@@ -436,8 +438,11 @@ async function handleExportPipeline(args: ParsedCliArgs): Promise<number> {
   }
 
   if (!matchedProject || !matchedPipeline) {
-    const msg = `Pipeline "${targetName}" não encontrado no SQLite.`;
-    if (args.json) console.log(JSON.stringify({ ok: false, error: msg }));
+    const allNames = candidateProjects.flatMap((p) => p.pipelines.map((pl) => pl.name));
+    const suggestions = suggestClosestTargets(targetName, allNames);
+    const hint = suggestions.length > 0 ? ` Você quis dizer: ${suggestions.join(', ')}?` : '';
+    const msg = `Pipeline "${targetName}" não encontrado no SQLite.${hint}`;
+    if (args.json) console.log(JSON.stringify({ ok: false, error: msg, suggestions }));
     else console.error(msg);
     return 1;
   }
@@ -513,7 +518,7 @@ async function runStepsInTerminal(params: {
   projectId: string;
   projectName: string;
   projectPath: string;
-  packageManager: PackageManager;
+  packageManager: ProjectToolManager;
   pipelineId: string | null;
   title: string;
   steps: ExecutableStep[];
@@ -648,18 +653,20 @@ async function handleDbFirstRun(args: ParsedCliArgs): Promise<number | null> {
     if (!args.runPipeline) {
       const matchedCmd = proj.commands.find((c) => c.name.toLowerCase() === needle);
       if (matchedCmd) {
+        const direct = isDirectCommandSource(matchedCmd.source);
         return runStepsInTerminal({
           projectId: proj.id,
           projectName: proj.name,
           projectPath: proj.path,
-          packageManager: proj.packageManager as PackageManager,
+          packageManager: proj.packageManager as ProjectToolManager,
           pipelineId: null,
           title: `Script: ${matchedCmd.name}`,
           steps: [
             {
               name: matchedCmd.name,
-              kind: 'script',
-              command: matchedCmd.name,
+              kind: direct ? 'command' : 'script',
+              command: direct ? matchedCmd.command : matchedCmd.name,
+              source: matchedCmd.source,
               onErrorAction: 'stop'
             }
           ],
@@ -712,12 +719,14 @@ async function handleHeadlessExecution(
     } else if (args.subcommand === 'run') {
       const scriptMatch = project.scripts.find((s) => s.name.toLowerCase() === needle);
       if (scriptMatch) {
+        const direct = isDirectCommandSource(scriptMatch.source);
         title = `Script: ${scriptMatch.name}`;
         steps = [
           {
             name: scriptMatch.name,
-            kind: 'script',
-            command: scriptMatch.name,
+            kind: direct ? 'command' : 'script',
+            command: direct ? scriptMatch.command : scriptMatch.name,
+            source: scriptMatch.source,
             onErrorAction: 'stop'
           }
         ];
@@ -725,8 +734,14 @@ async function handleHeadlessExecution(
     }
 
     if (steps.length === 0) {
-      const msg = `Pipeline/script "${targetPipelineName}" não encontrado ou sem etapas ativas no projeto "${project.name}".`;
-      if (args.json) console.log(JSON.stringify({ ok: false, error: msg }));
+      const candidates = [
+        ...pipelines.map((p) => p.name),
+        ...project.scripts.map((s) => s.name)
+      ];
+      const suggestions = suggestClosestTargets(targetPipelineName, candidates);
+      const hint = suggestions.length > 0 ? ` Você quis dizer: ${suggestions.join(', ')}?` : '';
+      const msg = `Pipeline/script "${targetPipelineName}" não encontrado ou sem etapas ativas no projeto "${project.name}".${hint}`;
+      if (args.json) console.log(JSON.stringify({ ok: false, error: msg, suggestions }));
       else console.error(msg);
       return 1;
     }
@@ -821,8 +836,18 @@ async function runTerminalMode(args: ParsedCliArgs): Promise<number> {
     }
     if (!fs.existsSync(path.join(process.cwd(), 'package.json'))) {
       const targetName = args.runPipeline ?? args.runScript ?? args.runTarget ?? '';
-      const msg = `Pipeline ou script "${targetName}" não encontrado no SQLite. Use --sync para atualizar.`;
-      if (args.json) console.log(JSON.stringify({ ok: false, error: msg }));
+      const prisma = getPrisma();
+      const [allCmds, allPls] = await Promise.all([
+        prisma.projectCommand.findMany({ select: { name: true } }),
+        prisma.pipeline.findMany({ select: { name: true } })
+      ]);
+      const suggestions = suggestClosestTargets(targetName, [
+        ...allPls.map((p) => p.name),
+        ...allCmds.map((c) => c.name)
+      ]);
+      const hint = suggestions.length > 0 ? ` Você quis dizer: ${suggestions.join(', ')}?` : '';
+      const msg = `Pipeline ou script "${targetName}" não encontrado no SQLite.${hint} Use --sync para atualizar.`;
+      if (args.json) console.log(JSON.stringify({ ok: false, error: msg, suggestions }));
       else console.error(msg);
       return 1;
     }

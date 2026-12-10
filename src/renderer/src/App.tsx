@@ -35,6 +35,7 @@ import {
 import type { PipelineDTO, SavePipelineInput } from '../../shared/types';
 import { HistoryTab } from './components/HistoryTab';
 import { HomeScreen } from './components/HomeScreen';
+import { CommandPaletteDialog } from './components/CommandPaletteDialog';
 import { NewProjectDialog } from './components/NewProjectDialog';
 import { PipelineEditorDialog } from './components/PipelineEditorDialog';
 import { PipelinesTab } from './components/PipelinesTab';
@@ -67,6 +68,7 @@ export function App() {
   const savePipeline = useNexusStore((s) => s.savePipeline);
   const setTabIndex = useNexusStore((s) => s.setActiveTab);
   const setActiveView = useNexusStore((s) => s.setActiveView);
+  const setCommandPaletteOpen = useNexusStore((s) => s.setCommandPaletteOpen);
   const handleScanProgress = useNexusStore((s) => s.handleScanProgress);
   const handleRunLog = useNexusStore((s) => s.handleRunLog);
   const handleRunStatus = useNexusStore((s) => s.handleRunStatus);
@@ -127,6 +129,17 @@ export function App() {
     initApp,
     scanTarget
   ]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen(!useNexusStore.getState().commandPaletteOpen);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setCommandPaletteOpen]);
 
   const handleOpenNewPipeline = (scriptsPrefill?: string[]): void => {
     setEditingPipeline(null);
@@ -264,16 +277,41 @@ export function App() {
                               />
                             );
                           })()}
-                          <Chip
-                            size="small"
-                            variant="outlined"
-                            color={selectedProject.hasNodeModules ? 'success' : 'warning'}
-                            label={
-                              selectedProject.hasNodeModules
-                                ? 'node_modules pronto'
-                                : 'sem node_modules'
-                            }
-                          />
+                          {selectedProject.adapterType === 'node' && (
+                            <Chip
+                              size="small"
+                              variant="outlined"
+                              color={selectedProject.hasNodeModules ? 'success' : 'warning'}
+                              label={
+                                selectedProject.hasNodeModules
+                                  ? 'node_modules pronto'
+                                  : 'sem node_modules'
+                              }
+                            />
+                          )}
+                          {selectedProject.gitStatus?.isRepo && (
+                            <Chip
+                              size="small"
+                              variant="outlined"
+                              color={selectedProject.gitStatus.clean ? 'success' : 'warning'}
+                              label={selectedProject.gitStatus.summary}
+                              sx={{ fontFamily: NEXUS_FONTS.mono, fontSize: '0.72rem' }}
+                            />
+                          )}
+                          {selectedProject.agentContextFiles &&
+                            selectedProject.agentContextFiles.length > 0 && (
+                              <Tooltip
+                                title={`Instruções de IA detectadas: ${selectedProject.agentContextFiles.join(', ')}`}
+                              >
+                                <Chip
+                                  size="small"
+                                  variant="outlined"
+                                  color="secondary"
+                                  label={selectedProject.agentContextFiles[0]}
+                                  sx={{ fontFamily: NEXUS_FONTS.mono, fontSize: '0.7rem' }}
+                                />
+                              </Tooltip>
+                            )}
                         </Box>
 
                         {selectedProject.description && (
@@ -386,8 +424,51 @@ export function App() {
                                     setAiMenuAnchor(null);
                                     void window.nexus.openWithTool(tool.id, selectedProject.path);
                                   }}
+                                  sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}
                                 >
-                                  Abrir com {tool.name} ({tool.commandName})
+                                  <span>
+                                    {tool.name} ({tool.commandName})
+                                  </span>
+                                  <Stack direction="row" spacing={0.5}>
+                                    {tool.supportsYolo && (
+                                      <Chip
+                                        size="small"
+                                        label="YOLO"
+                                        color="warning"
+                                        variant="outlined"
+                                        clickable
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setAiMenuAnchor(null);
+                                          void window.nexus.openWithTool(
+                                            tool.id,
+                                            selectedProject.path,
+                                            { mode: 'yolo' }
+                                          );
+                                        }}
+                                        sx={{ height: 20, fontSize: '0.64rem' }}
+                                      />
+                                    )}
+                                    {tool.supportsResume && (
+                                      <Chip
+                                        size="small"
+                                        label="Retomar"
+                                        color="info"
+                                        variant="outlined"
+                                        clickable
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setAiMenuAnchor(null);
+                                          void window.nexus.openWithTool(
+                                            tool.id,
+                                            selectedProject.path,
+                                            { mode: 'resume' }
+                                          );
+                                        }}
+                                        sx={{ height: 20, fontSize: '0.64rem' }}
+                                      />
+                                    )}
+                                  </Stack>
                                 </MenuItem>
                               ))}
                             </Menu>
@@ -474,6 +555,7 @@ export function App() {
 
         <SettingsDialog />
         <NewProjectDialog />
+        <CommandPaletteDialog />
       </Box>
     </ThemeProvider>
   );

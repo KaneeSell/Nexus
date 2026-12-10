@@ -1,10 +1,10 @@
-import type { PackageManager, ProjectScript } from '../../shared/types';
+import type { ProjectScript, ProjectToolManager } from '../../shared/types';
 
 export interface InspectedProjectInfo {
   name: string;
   path: string;
   adapterType: string;
-  packageManager: PackageManager;
+  packageManager: ProjectToolManager;
   version?: string;
   description?: string;
   hasNodeModules: boolean;

@@ -6,6 +6,7 @@ import HomeIcon from '@mui/icons-material/Home';
 import LightModeIcon from '@mui/icons-material/LightMode';
 import PlayCircleIcon from '@mui/icons-material/PlayCircle';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import SearchIcon from '@mui/icons-material/Search';
 import SettingsIcon from '@mui/icons-material/Settings';
 import {
   alpha,
@@ -40,6 +41,7 @@ export function TopBar() {
   const setConsoleExpanded = useNexusStore((s) => s.setConsoleExpanded);
   const setSettingsOpen = useNexusStore((s) => s.setSettingsOpen);
   const setNewProjectOpen = useNexusStore((s) => s.setNewProjectOpen);
+  const setCommandPaletteOpen = useNexusStore((s) => s.setCommandPaletteOpen);
   const setActiveView = useNexusStore((s) => s.setActiveView);
 
   return (
@@ -210,6 +212,22 @@ export function TopBar() {
         )}
 
         <Box sx={{ flexGrow: 1 }} />
+
+        <Tooltip title="Busca rápida global (Ctrl+K)">
+          <Chip
+            size="small"
+            icon={<SearchIcon sx={{ fontSize: 14 }} />}
+            label="Ctrl+K"
+            variant="outlined"
+            onClick={() => setCommandPaletteOpen(true)}
+            sx={{
+              cursor: 'pointer',
+              fontFamily: NEXUS_FONTS.mono,
+              fontSize: '0.7rem',
+              display: { xs: 'none', sm: 'inline-flex' }
+            }}
+          />
+        </Tooltip>
 
         {activeRun && (
           <Chip

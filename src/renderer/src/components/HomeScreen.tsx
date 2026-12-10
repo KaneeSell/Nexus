@@ -34,7 +34,7 @@ import {
 import { type FormEvent, useMemo, useState } from 'react';
 import { NEXUS_DESIGN_TOKENS, NEXUS_FONTS } from '../../../shared/designSystem';
 import { useNexusStore } from '../store/useNexusStore';
-import { buildHomeTelemetry, splitWorkspaces } from '../utils/cockpitViewModel';
+import { buildHomeTelemetry, splitWorkspaces, summarizeGitProjects } from '../utils/cockpitViewModel';
 
 const QUICK_STARTERS = [
   {
@@ -104,6 +104,8 @@ export function HomeScreen() {
       }),
     [workspaceHistory, projects, detectedTools, cliStatus?.installed, appInfo?.version]
   );
+
+  const gitSummary = useMemo(() => summarizeGitProjects(projects), [projects]);
 
   const { pinned, recent } = useMemo(() => splitWorkspaces(workspaceHistory), [workspaceHistory]);
   const orderedWorkspaces = useMemo(() => [...pinned, ...recent].slice(0, 8), [pinned, recent]);
@@ -358,7 +360,9 @@ export function HomeScreen() {
                 variant="caption"
                 sx={{ fontFamily: NEXUS_FONTS.mono, color: tokens.secondary }}
               >
-                {telemetry.totalScripts} script(s)
+                {gitSummary.reposCount > 0
+                  ? `${gitSummary.reposCount} Git (${gitSummary.dirtyCount} pend.)`
+                  : `${telemetry.totalScripts} script(s)`}
               </Typography>
             </Box>
           </Paper>

@@ -1,8 +1,11 @@
 import { Box, Text, useApp, useInput, useStdin, useStdout } from 'ink';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SyncProgressInfo, SyncSummary } from '../../main/scanner/dbSync';
+import { appendEventsToLogEntries, sliceLogWindow } from '../../shared/logRingBuffer';
 import type {
+  AiLaunchMode,
   DetectedToolDTO,
+  OpenWithToolOptions,
   RunLogEvent,
   RunStatusEvent,
   StepStatusEvent
@@ -50,6 +53,7 @@ export interface TuiCommandItem {
   name: string;
   command: string;
   source: string;
+  description?: string;
 }
 
 export interface TuiHistoryItem {
@@ -94,7 +98,7 @@ export interface TuiController {
   onRunCommand: (command: TuiCommandItem, callbacks: TuiRunnerCallbacks) => Promise<string>;
   onCancelRun: (runId: string) => Promise<boolean>;
   onOpenGui: (targetPath?: string | null) => void;
-  onOpenTool: (toolId: string, targetPath: string) => Promise<void>;
+  onOpenTool: (toolId: string, targetPath: string, options?: OpenWithToolOptions) => Promise<void>;
 }
 
 type TabKey = 'projects' | 'pipelines' | 'commands' | 'history';
@@ -261,6 +265,8 @@ export function NexusTuiApp({
   const [filterQuery, setFilterQuery] = useState('');
 
   const [runnerOpen, setRunnerOpen] = useState(false);
+  const [consoleZoom, setConsoleZoom] = useState(false);
+  const [logScrollOffset, setLogScrollOffset] = useState(0);
   const [activeRun, setActiveRun] = useState<RunStatusEvent | null>(null);
   const [stepStatuses, setStepStatuses] = useState<StepStatusEvent[]>([]);
   const [runLogs, setRunLogs] = useState<RunLogEvent[]>([]);
@@ -303,7 +309,9 @@ export function NexusTuiApp({
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.command.toLowerCase().includes(q) ||
-        c.projectName.toLowerCase().includes(q)
+        c.projectName.toLowerCase().includes(q) ||
+        c.source.toLowerCase().includes(q) ||
+        (c.description ?? '').toLowerCase().includes(q)
     );
   }, [data.commands, data.stats.isPreview, filterQuery]);
 
@@ -429,6 +437,7 @@ export function NexusTuiApp({
       }
       setRunLogs([]);
       setStepStatuses([]);
+      setLogScrollOffset(0);
       setRunnerOpen(true);
       try {
         await controller.onRunPipeline(pl.id, createRunnerCallbacks());
@@ -451,6 +460,7 @@ export function NexusTuiApp({
       }
       setRunLogs([]);
       setStepStatuses([]);
+      setLogScrollOffset(0);
       setRunnerOpen(true);
       try {
         await controller.onRunCommand(cmd, createRunnerCallbacks());
@@ -506,13 +516,29 @@ export function NexusTuiApp({
             const ids = available.map((t) => t.id).join(', ');
             showToast(
               ids
-                ? `Uso: /open <ferramenta> (detectadas: ${ids}, terminal)`
+                ? `Uso: /open <ferramenta> [--yolo|--resume] (detectadas: ${ids}, terminal)`
                 : 'Uso: /open terminal',
               '#38BDF8'
             );
             break;
           }
-          const needle = arg.toLowerCase();
+          const tokens = arg.split(/\s+/).filter(Boolean);
+          let launchMode: AiLaunchMode | undefined;
+          const nameParts: string[] = [];
+          for (const tok of tokens) {
+            if (tok === '--yolo') {
+              launchMode = 'yolo';
+            } else if (tok === '--resume') {
+              launchMode = 'resume';
+            } else {
+              nameParts.push(tok);
+            }
+          }
+          const needle = nameParts.join(' ').toLowerCase();
+          if (!needle) {
+            showToast('Uso: /open <ferramenta> [--yolo|--resume]', '#38BDF8');
+            break;
+          }
           if (needle === 'terminal') {
             void controller
               .onOpenTool('terminal', targetDir)
@@ -530,12 +556,13 @@ export function NexusTuiApp({
                 t.commandName.toLowerCase() === needle
             );
           if (!matchedTool) {
-            showToast(`Ferramenta "${arg}" não detectada neste PC.`, '#F87171');
+            showToast(`Ferramenta "${nameParts.join(' ')}" não detectada neste PC.`, '#F87171');
             break;
           }
+          const modeLabel = launchMode ? ` [${launchMode.toUpperCase()}]` : '';
           void controller
-            .onOpenTool(matchedTool.id, targetDir)
-            .then(() => showToast(`✓ Abrindo ${matchedTool.name}...`, '#34D399'))
+            .onOpenTool(matchedTool.id, targetDir, launchMode ? { mode: launchMode } : undefined)
+            .then(() => showToast(`✓ Abrindo ${matchedTool.name}${modeLabel}...`, '#34D399'))
             .catch((err) =>
               showToast(`✗ ${err instanceof Error ? err.message : String(err)}`, '#F87171')
             );
@@ -721,8 +748,26 @@ export function NexusTuiApp({
         return;
       }
 
+      if (input === 'z' && runnerOpen) {
+        setConsoleZoom((prev) => !prev);
+        setLogScrollOffset(0);
+        return;
+      }
+
+      if ((input === '[' || key.pageUp) && runnerOpen) {
+        setLogScrollOffset((prev) => prev + 4);
+        return;
+      }
+
+      if ((input === ']' || key.pageDown) && runnerOpen) {
+        setLogScrollOffset((prev) => Math.max(0, prev - 4));
+        return;
+      }
+
       if (input === 'x' && runnerOpen && activeRunRef.current?.status !== 'running') {
         setRunnerOpen(false);
+        setConsoleZoom(false);
+        setLogScrollOffset(0);
         return;
       }
 
@@ -767,18 +812,13 @@ export function NexusTuiApp({
     ? LOGO_LINES.length
     : Math.max(1, Math.ceil((bootProgress / 100) * LOGO_LINES.length));
 
-  const visibleLogLines = useMemo(() => {
-    const joined = runLogs.map((l) => ({ stream: l.stream, chunk: l.chunk }));
-    const lines: Array<{ stream: RunLogEvent['stream']; text: string }> = [];
-    for (const entry of joined) {
-      for (const line of entry.chunk.split(/\r?\n/)) {
-        if (line.trim().length > 0) {
-          lines.push({ stream: entry.stream, text: line });
-        }
-      }
-    }
-    return lines.slice(-8);
-  }, [runLogs]);
+  const logBuffer = useMemo(() => appendEventsToLogEntries(runLogs, 500), [runLogs]);
+  const consoleWindowSize = consoleZoom ? 18 : 8;
+  const logWindow = useMemo(
+    () => sliceLogWindow(logBuffer.entries, consoleWindowSize, logScrollOffset),
+    [logBuffer.entries, consoleWindowSize, logScrollOffset]
+  );
+  const visibleLogLines = logWindow.visible;
 
   if (!bootDone) {
     return (
@@ -926,6 +966,7 @@ export function NexusTuiApp({
       </Box>
 
       {/* Painel Principal 2 Colunas */}
+      {!(consoleZoom && runnerOpen) && (
       <Box marginTop={1} flexDirection={compactMode ? 'column' : 'row'} gap={1} minHeight={runnerOpen ? 9 : 12}>
         {/* Coluna Esquerda: Lista */}
         <Box
@@ -1079,6 +1120,9 @@ export function NexusTuiApp({
                 <Text color="#34D399">[{selectedCommand.packageManager}]</Text>
               </Box>
               <Text dimColor>{selectedCommand.source} · {selectedCommand.projectPath}</Text>
+              {selectedCommand.description ? (
+                <Text color="#94A3B8">{selectedCommand.description}</Text>
+              ) : null}
               <Box marginTop={1}>
                 <Text color="#38BDF8">$ {selectedCommand.command}</Text>
               </Box>
@@ -1126,6 +1170,7 @@ export function NexusTuiApp({
           )}
         </Box>
       </Box>
+      )}
 
       {/* Console ao vivo durante/após execução */}
       {runnerOpen && (
@@ -1143,13 +1188,23 @@ export function NexusTuiApp({
               {activeRun?.title ?? 'Execução'}
             </Text>
             <Box gap={2}>
+              {consoleZoom && (
+                <Text color="#A78BFA" bold>
+                  [ZOOM · z restaurar]
+                </Text>
+              )}
+              {logWindow.total > consoleWindowSize && (
+                <Text dimColor>
+                  [{logWindow.total} linhas · scroll:{logWindow.clampedOffset}]
+                </Text>
+              )}
               {activeRun && (
                 <Text color={statusBadgeColor(activeRun.status)} bold>
                   [{activeRun.status.toUpperCase()}]
                 </Text>
               )}
               <Text dimColor>
-                {activeRun?.status === 'running' ? 'c/Ctrl+C cancelar' : 'x fechar console'}
+                {activeRun?.status === 'running' ? 'c cancelar · z zoom' : 'z zoom · [/] scroll · x fechar'}
               </Text>
             </Box>
           </Box>
@@ -1168,9 +1223,9 @@ export function NexusTuiApp({
             {visibleLogLines.length === 0 ? (
               <Text dimColor>Aguardando saída do processo...</Text>
             ) : (
-              visibleLogLines.map((line, i) => (
+              visibleLogLines.map((line) => (
                 <Text
-                  key={i}
+                  key={line.seq}
                   color={
                     line.stream === 'stderr'
                       ? '#FCA5A5'

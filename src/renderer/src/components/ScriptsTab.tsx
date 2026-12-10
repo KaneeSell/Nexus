@@ -5,6 +5,7 @@ import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import PlaylistAddIcon from '@mui/icons-material/PlaylistAdd';
 import PlaylistPlayIcon from '@mui/icons-material/PlaylistPlay';
 import SearchIcon from '@mui/icons-material/Search';
+import TuneIcon from '@mui/icons-material/Tune';
 import {
   Alert,
   alpha,
@@ -12,9 +13,15 @@ import {
   Button,
   Checkbox,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   IconButton,
   InputAdornment,
+  MenuItem,
   Paper,
+  Select,
   Stack,
   Table,
   TableBody,
@@ -28,13 +35,16 @@ import {
   useTheme
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
+import { resolveExecutableStepCommand } from '../../../shared/commandArgs';
 import { NEXUS_DESIGN_TOKENS, NEXUS_FONTS } from '../../../shared/designSystem';
-import type { ScannedProject } from '../../../shared/types';
+import type { ProjectScript, ScannedProject } from '../../../shared/types';
 import { useNexusStore } from '../store/useNexusStore';
 import {
   classifyScriptCategory,
   filterScriptsByQueryAndCategory,
-  type ScriptCategory
+  sortProjectScripts,
+  type ScriptCategory,
+  type ScriptSortMode
 } from '../utils/cockpitViewModel';
 
 interface ScriptsTabProps {
@@ -60,9 +70,14 @@ export function ScriptsTab({ project, onCreatePipelineFromScripts }: ScriptsTabP
   const [selectedOrder, setSelectedOrder] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<ScriptCategory | 'all'>('all');
+  const [sortMode, setSortMode] = useState<ScriptSortMode>('default');
   const [copiedScript, setCopiedScript] = useState<string | null>(null);
+  const [optionsScript, setOptionsScript] = useState<ProjectScript | null>(null);
+  const [extraArgsInput, setExtraArgsInput] = useState('');
+  const [envProfileInput, setEnvProfileInput] = useState('');
 
   const activeRun = useNexusStore((s) => s.activeRun);
+  const lastExecutedAtByKey = useNexusStore((s) => s.lastExecutedAtByKey);
   const runSingleScript = useNexusStore((s) => s.runSingleScript);
   const runScriptsBatch = useNexusStore((s) => s.runScriptsBatch);
 
@@ -70,14 +85,28 @@ export function ScriptsTab({ project, onCreatePipelineFromScripts }: ScriptsTabP
     setSelectedOrder([]);
     setSearchQuery('');
     setActiveCategory('all');
+    setOptionsScript(null);
+    setExtraArgsInput('');
+    setEnvProfileInput('');
   }, [project.id]);
 
   const isRunning = activeRun?.status === 'running';
 
-  const filteredScripts = useMemo(
-    () => filterScriptsByQueryAndCategory(project.scripts, searchQuery, activeCategory),
-    [project.scripts, searchQuery, activeCategory]
-  );
+  const projectLastExecutedMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    const prefix = `${project.id}:`;
+    for (const [key, ts] of Object.entries(lastExecutedAtByKey)) {
+      if (key.startsWith(prefix)) {
+        map[key.slice(prefix.length)] = ts;
+      }
+    }
+    return map;
+  }, [lastExecutedAtByKey, project.id]);
+
+  const filteredScripts = useMemo(() => {
+    const filtered = filterScriptsByQueryAndCategory(project.scripts, searchQuery, activeCategory);
+    return sortProjectScripts(filtered, sortMode, projectLastExecutedMap);
+  }, [project.scripts, searchQuery, activeCategory, sortMode, projectLastExecutedMap]);
 
   const toggleScript = (name: string): void => {
     setSelectedOrder((prev) =>
@@ -85,10 +114,21 @@ export function ScriptsTab({ project, onCreatePipelineFromScripts }: ScriptsTabP
     );
   };
 
-  const handleCopyCommand = async (name: string, command: string): Promise<void> => {
-    await navigator.clipboard.writeText(command);
-    setCopiedScript(name);
-    setTimeout(() => setCopiedScript((prev) => (prev === name ? null : prev)), 1600);
+  const resolveScriptCommand = (script: ProjectScript, extraArgs?: string): string => {
+    return resolveExecutableStepCommand({
+      packageManager: project.packageManager,
+      name: script.name,
+      command: script.command,
+      kind: script.kind,
+      source: script.source,
+      extraArgs
+    }).shellCommand;
+  };
+
+  const handleCopyCommand = async (script: ProjectScript, extraArgs?: string): Promise<void> => {
+    await navigator.clipboard.writeText(resolveScriptCommand(script, extraArgs));
+    setCopiedScript(script.name);
+    setTimeout(() => setCopiedScript((prev) => (prev === script.name ? null : prev)), 1600);
   };
 
   if (project.scripts.length === 0) {
@@ -139,7 +179,7 @@ export function ScriptsTab({ project, onCreatePipelineFromScripts }: ScriptsTabP
           }}
         />
 
-        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap alignItems="center">
           {CATEGORY_FILTERS.map((item) => {
             const selected = activeCategory === item.id;
             return (
@@ -155,6 +195,17 @@ export function ScriptsTab({ project, onCreatePipelineFromScripts }: ScriptsTabP
               />
             );
           })}
+          <Select
+            size="small"
+            value={sortMode}
+            onChange={(e) => setSortMode(e.target.value as ScriptSortMode)}
+            sx={{ ml: 0.5, fontSize: '0.75rem', height: 28 }}
+          >
+            <MenuItem value="default">Ordem: Padrão</MenuItem>
+            <MenuItem value="name-asc">Ordem: A–Z</MenuItem>
+            <MenuItem value="name-desc">Ordem: Z–A</MenuItem>
+            <MenuItem value="recent">Ordem: Recentes</MenuItem>
+          </Select>
         </Stack>
       </Paper>
 
@@ -228,8 +279,8 @@ export function ScriptsTab({ project, onCreatePipelineFromScripts }: ScriptsTabP
               <TableCell padding="checkbox" />
               <TableCell sx={{ fontWeight: 700, width: 240 }}>Script</TableCell>
               <TableCell sx={{ fontWeight: 700, width: 110 }}>Tipo</TableCell>
-              <TableCell sx={{ fontWeight: 700 }}>Comando no package.json</TableCell>
-              <TableCell align="right" sx={{ fontWeight: 700, width: 150 }}>
+              <TableCell sx={{ fontWeight: 700 }}>Comando / Origem</TableCell>
+              <TableCell align="right" sx={{ fontWeight: 700, width: 190 }}>
                 Ação
               </TableCell>
             </TableRow>
@@ -293,29 +344,44 @@ export function ScriptsTab({ project, onCreatePipelineFromScripts }: ScriptsTabP
                       />
                     </TableCell>
                     <TableCell>
-                      <Tooltip title={script.command}>
-                        <Typography
-                          variant="body2"
-                          color="text.secondary"
-                          sx={{
-                            fontFamily: NEXUS_FONTS.mono,
-                            fontSize: '0.78rem',
-                            maxWidth: 460,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap'
-                          }}
-                        >
-                          {script.command}
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                        <Tooltip title={script.command}>
+                          <Typography
+                            variant="body2"
+                            color="text.secondary"
+                            sx={{
+                              fontFamily: NEXUS_FONTS.mono,
+                              fontSize: '0.78rem',
+                              maxWidth: 420,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {script.command}
+                          </Typography>
+                        </Tooltip>
+                        {script.source && script.source !== 'package.json' && (
+                          <Chip
+                            size="small"
+                            label={script.source}
+                            variant="outlined"
+                            sx={{ height: 18, fontSize: '0.66rem', fontFamily: NEXUS_FONTS.mono }}
+                          />
+                        )}
+                      </Box>
+                      {script.description && (
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          {script.description}
                         </Typography>
-                      </Tooltip>
+                      )}
                     </TableCell>
                     <TableCell align="right">
                       <Stack direction="row" spacing={0.5} justifyContent="flex-end" alignItems="center">
-                        <Tooltip title={isCopied ? 'Copiado!' : 'Copiar comando'}>
+                        <Tooltip title={isCopied ? 'Comando completo copiado!' : 'Copiar comando'}>
                           <IconButton
                             size="small"
-                            onClick={() => void handleCopyCommand(script.name, script.command)}
+                            onClick={() => void handleCopyCommand(script)}
                           >
                             {isCopied ? (
                               <CheckIcon sx={{ fontSize: 15 }} color="success" />
@@ -323,6 +389,21 @@ export function ScriptsTab({ project, onCreatePipelineFromScripts }: ScriptsTabP
                               <ContentCopyIcon sx={{ fontSize: 15 }} />
                             )}
                           </IconButton>
+                        </Tooltip>
+                        <Tooltip title="Rodar com argumentos / perfil .env">
+                          <span>
+                            <IconButton
+                              size="small"
+                              disabled={isRunning}
+                              onClick={() => {
+                                setOptionsScript(script);
+                                setExtraArgsInput('');
+                                setEnvProfileInput('');
+                              }}
+                            >
+                              <TuneIcon sx={{ fontSize: 16 }} />
+                            </IconButton>
+                          </span>
                         </Tooltip>
                         <Button
                           size="small"
@@ -342,6 +423,82 @@ export function ScriptsTab({ project, onCreatePipelineFromScripts }: ScriptsTabP
           </TableBody>
         </Table>
       </TableContainer>
+
+      {/* Dialog: Rodar com Opções (Argumentos + .env) */}
+      <Dialog
+        open={Boolean(optionsScript)}
+        onClose={() => setOptionsScript(null)}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>
+          Rodar <code>{optionsScript?.name}</code> com opções
+        </DialogTitle>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+          <TextField
+            size="small"
+            fullWidth
+            label="Argumentos / flags extras"
+            placeholder="Ex.: --watch --reporter=verbose"
+            value={extraArgsInput}
+            onChange={(e) => setExtraArgsInput(e.target.value)}
+            autoFocus
+          />
+          <TextField
+            size="small"
+            fullWidth
+            label="Perfil .env (opcional)"
+            placeholder="Ex.: staging, production, local"
+            value={envProfileInput}
+            onChange={(e) => setEnvProfileInput(e.target.value)}
+          />
+          {optionsScript && (
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 1.25,
+                bgcolor: tokens.terminalBg,
+                color: '#E2E8F0',
+                fontFamily: NEXUS_FONTS.mono,
+                fontSize: '0.76rem',
+                wordBreak: 'break-all'
+              }}
+            >
+              $ {resolveScriptCommand(optionsScript, extraArgsInput)}
+            </Paper>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setOptionsScript(null)}>Cancelar</Button>
+          {optionsScript && (
+            <Button
+              variant="outlined"
+              startIcon={<ContentCopyIcon />}
+              onClick={() => void handleCopyCommand(optionsScript, extraArgsInput)}
+            >
+              Copiar comando
+            </Button>
+          )}
+          <Button
+            variant="contained"
+            startIcon={<PlayArrowIcon />}
+            disabled={!optionsScript || isRunning}
+            onClick={() => {
+              if (!optionsScript) return;
+              const targetScript = optionsScript;
+              const args = extraArgsInput.trim() || null;
+              const env = envProfileInput.trim() || null;
+              setOptionsScript(null);
+              void runSingleScript(project, targetScript.name, {
+                extraArgs: args,
+                envProfile: env
+              });
+            }}
+          >
+            Executar agora
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

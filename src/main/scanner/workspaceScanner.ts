@@ -1,14 +1,22 @@
+import fsSync from 'fs';
 import fs from 'fs/promises';
 import path from 'path';
+import { detectProjectAgentFiles } from '../../shared/externalToolCatalog';
 import type {
   ScannedProject,
   ScanProgressEvent,
   WorkspaceScanOptions,
   WorkspaceScanResult
 } from '../../shared/types';
+import {
+  collectSupplementalScripts,
+  isMonorepoRoot,
+  MULTI_ECOSYSTEM_ADAPTERS
+} from '../adapters/multiEcosystemAdapters';
 import { NodePackageAdapter } from '../adapters/nodeAdapter';
 import type { InspectedProjectInfo, ProjectAdapter } from '../adapters/types';
 import { getPrisma } from '../db/prisma';
+import { readBatchGitStatus } from './gitStatusReader';
 
 const IGNORED_DIRS = new Set([
   'node_modules',
@@ -25,13 +33,20 @@ const IGNORED_DIRS = new Set([
   '.idea'
 ]);
 
-const adapters: ProjectAdapter[] = [new NodePackageAdapter()];
+const adapters: ProjectAdapter[] = [new NodePackageAdapter(), ...MULTI_ECOSYSTEM_ADAPTERS];
 
 async function detectWithAdapters(dirPath: string): Promise<InspectedProjectInfo | null> {
   for (const adapter of adapters) {
     if (await adapter.detect(dirPath)) {
       const info = await adapter.inspect(dirPath);
-      if (info) return info;
+      if (info) {
+        const existingNames = new Set(info.scripts.map((s) => s.name));
+        const extra = await collectSupplementalScripts(dirPath, info.adapterType, existingNames);
+        return {
+          ...info,
+          scripts: [...info.scripts, ...extra]
+        };
+      }
     }
   }
   return null;
@@ -72,17 +87,20 @@ export async function scanWorkspace(
   const rootProject = await detectWithAdapters(targetPath);
   const discovered: InspectedProjectInfo[] = [];
   let mode: WorkspaceScanResult['mode'] = 'empty';
+  let monorepoRootDetected = false;
 
   if (rootProject) {
-    mode = 'single';
+    monorepoRootDetected = await isMonorepoRoot(targetPath);
     emitProgress({
       phase: 'inspecting',
-      message: `Projeto detectado na raiz: ${rootProject.name} (lendo package.json)...`,
+      message: `Projeto detectado na raiz: ${rootProject.name}...`,
       current: 1,
       total: 1
     });
     discovered.push(rootProject);
-  } else {
+  }
+
+  if (!rootProject || monorepoRootDetected) {
     emitProgress({
       phase: 'listing',
       message: `Listando subpastas em ${path.basename(targetPath)} (profundidade ${maxDepth})...`,
@@ -120,7 +138,9 @@ export async function scanWorkspace(
       await walk(level1Dirs[i], 1, i);
     }
 
-    mode = discovered.length > 0 ? 'multi' : 'empty';
+    mode = discovered.length > 1 ? 'multi' : discovered.length === 1 ? 'single' : 'empty';
+  } else {
+    mode = 'single';
   }
 
   emitProgress({
@@ -142,6 +162,10 @@ export async function scanWorkspace(
       lastOpenedAt: new Date()
     }
   });
+
+  const gitStatusByPath = await readBatchGitStatus(
+    discovered.map((item) => path.resolve(item.path))
+  );
 
   const projects: ScannedProject[] = [];
 
@@ -176,12 +200,14 @@ export async function scanWorkspace(
             projectId: record.id,
             name: s.name,
             command: s.command,
-            source: 'package.json',
+            source: s.source ?? 'package.json',
             adapterType: item.adapterType
           }))
         });
       }
     });
+
+    const agentContextFiles = detectProjectAgentFiles(normalizedPath, fsSync.existsSync);
 
     projects.push({
       id: record.id,
@@ -193,7 +219,10 @@ export async function scanWorkspace(
       description: item.description,
       hasNodeModules: item.hasNodeModules,
       scripts: item.scripts,
-      lastScannedAt: record.lastScannedAt.toISOString()
+      lastScannedAt: record.lastScannedAt.toISOString(),
+      gitStatus: gitStatusByPath.get(normalizedPath) ?? null,
+      agentContextFiles,
+      isMonorepoRoot: monorepoRootDetected && normalizedPath === targetPath
     });
   }
 
@@ -204,7 +233,7 @@ export async function scanWorkspace(
     message:
       projects.length > 0
         ? `Pronto: ${projects.length} projeto(s) carregado(s).`
-        : 'Nenhum projeto Node.js encontrado nesta pasta.',
+        : 'Nenhum projeto suportado encontrado nesta pasta.',
     current: projects.length,
     total: Math.max(projects.length, 1)
   });
