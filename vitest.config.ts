@@ -12,6 +12,7 @@ export default defineConfig({
       reporter: ['text', 'text-summary', 'lcov', 'json-summary'],
       reportsDirectory: 'coverage',
       include: [
+        'src/cli/commandChecker.ts',
         'src/cli/tui/NexusTuiApp.tsx',
         'src/shared/cliArgs.ts',
         'src/shared/projectCatalog.ts',
@@ -23,7 +24,8 @@ export default defineConfig({
         'src/main/creator/scaffoldPlan.ts',
         'src/main/engine/envLoader.ts',
         'src/main/engine/pipelineExporter.ts',
-        'src/main/adapters/nodeAdapter.ts'
+        'src/main/adapters/nodeAdapter.ts',
+        'src/main/system/cliManager.ts'
       ],
       thresholds: {
         perFile: true,
